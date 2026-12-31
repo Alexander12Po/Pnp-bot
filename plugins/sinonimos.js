@@ -11,7 +11,6 @@ export default {
   command: ['sinonimos', 'sinonimo'],
   async exec({ sock, msg, from, args }) {
     if (args[0] === 'resp') return quiz.responder({ sock, msg, from, args })
-    await quiz.hacerPregunta({ sock, msg, from, args, quoted: msg }.quoted)
     await quiz.hacerPregunta({ sock, from, quoted: msg })
   }
 }
