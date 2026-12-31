@@ -6,7 +6,8 @@ const ARCHIVOS = {
   antonimos: 'https://raw.githubusercontent.com/Alexander12Po/SOSI-CODEX-wed/main/antonimos.json',
   sinonimos: 'https://raw.githubusercontent.com/Alexander12Po/SOSI-CODEX-wed/main/sinonimos.json',
   series: 'https://raw.githubusercontent.com/Alexander12Po/SOSI-CODEX-wed/main/Series.json',
-  cultura: 'https://raw.githubusercontent.com/Alexander12Po/SOSI-CODEX-wed/main/cultura.json'
+  cultura: 'https://raw.githubusercontent.com/Alexander12Po/SOSI-CODEX-wed/main/cultura.json',
+  Personalidad: 'https://raw.githubusercontent.com/Alexander12Po/SOSI-CODEX-wed/main/Personalidad.json'
 }
 
 const DIR = path.join(process.cwd(), 'datos')

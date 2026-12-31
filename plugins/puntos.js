@@ -2,7 +2,7 @@
 import { obtenerPuntos } from '../puntos.js'
 import { rapido, enviarBotones } from '../botones.js'
 
-const CATEGORIAS = ['antonimos', 'sinonimos', 'series', 'cultura']
+const CATEGORIAS = ['antonimos', 'sinonimos', 'series', 'cultura', 'personalidad']
 
 export default {
   command: ['puntos', 'misPuntos', 'mispuntos'],

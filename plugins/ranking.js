@@ -5,7 +5,7 @@ import { rapido, enviarBotones } from '../botones.js'
 export default {
   command: ['ranking', 'top'],
   async exec({ sock, msg, from, args }) {
-    const categoria = ['antonimos', 'sinonimos', 'series', 'cultura'].includes((args[0] || '').toLowerCase())
+    const categoria = ['antonimos', 'sinonimos', 'series', 'cultura', 'personalidad'].includes((args[0] || '').toLowerCase())
       ? args[0].toLowerCase() : null
     const top = await obtenerRanking(categoria)
     if (!top.length) {

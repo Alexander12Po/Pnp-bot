@@ -71,7 +71,7 @@ export async function handler(sock, m) {
 
   // Los nombres de categoría funcionan sin punto: "cultura", "antonimos", etc.
   const sinPrefijo = body.trim().toLowerCase()
-  if (/^(menu|puntos|ranking|antonimos|sinonimos|series|cultura)(\s+.*)?$/.test(sinPrefijo) && !sinPrefijo.startsWith(botConfig.prefix)) {
+  if (/^(menu|puntos|ranking|antonimos|sinonimos|series|cultura|personalidad)(\s+.*)?$/.test(sinPrefijo) && !sinPrefijo.startsWith(botConfig.prefix)) {
     body = botConfig.prefix + sinPrefijo
   }
 

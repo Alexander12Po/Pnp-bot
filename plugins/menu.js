@@ -13,6 +13,7 @@ export default {
         rapido('SINONIMOS', '.sinonimos'),
         rapido('SERIES', '.series'),
         rapido('CULTURA', '.cultura'),
+        rapido('TEST DE PERSONALIDAD', '.personalidad'),
         rapido('MIS PUNTOS', '.puntos'),
         rapido('RANKING', '.ranking'),
         enlace('CANAL', 'https://github.com/Alexander12Po/Pnp-bot')
