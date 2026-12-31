@@ -5,11 +5,13 @@ let coleccion
 
 async function conectarMongo() {
   if (coleccion) return coleccion
-  if (!process.env.MONGODB_URI) throw new Error('Falta MONGODB_URI en Render')
-  const cliente = new MongoClient(process.env.MONGODB_URI)
+  const uri = process.env.MONGODB_URI
+  if (!uri) throw new Error('Falta MONGODB_URI en Render')
+
+  const cliente = new MongoClient(uri)
   await cliente.connect()
   coleccion = cliente.db('botpnp').collection('sesion')
-  console.log('MongoDB conectado')
+  console.log('MongoDB conectado para las sesiones')
   return coleccion
 }
 
@@ -20,11 +22,14 @@ export async function useMongoAuthState() {
     const doc = await col.findOne({ _id: id })
     return doc ? JSON.parse(doc.data, BufferJSON.reviver) : null
   }
-  const guardar = (id, valor) => col.updateOne(
-    { _id: id },
-    { $set: { data: JSON.stringify(valor, BufferJSON.replacer) } },
-    { upsert: true }
-  )
+
+  const guardar = async (id, valor) => {
+    await col.updateOne(
+      { _id: id },
+      { $set: { data: JSON.stringify(valor, BufferJSON.replacer) } },
+      { upsert: true }
+    )
+  }
 
   const creds = (await leer('creds')) || initAuthCreds()
 
