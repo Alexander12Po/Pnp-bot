@@ -1,15 +1,12 @@
-// Preguntas de ANTÓNIMOS (archivo comprimido, ver datos/LEEME.txt)
-import { readFileSync, writeFileSync } from 'fs'
-import { gunzipSync } from 'zlib'
+// Preguntas de ANTÓNIMOS (banco descargado de SOSI-CODEX-wed, ver bancos.js)
 import { initQuizPlugin } from './quiz-core.js'
-
-const ruta = new URL('../datos/antonimos.json.gz', import.meta.url)
-const datos = JSON.parse(gunzipSync(readFileSync(ruta)).toString())
-const quiz = initQuizPlugin({ categoria: 'antonimos', titulo: 'ANTÓNIMOS', datos })
+import { cargarBanco } from '../bancos.js'
 
 export default {
   command: ['antonimos', 'antonimo'],
   async exec({ sock, msg, from, args }) {
+    const datos = await cargarBanco('antonimos')
+    const quiz = initQuizPlugin({ categoria: 'antonimos', titulo: 'ANTÓNIMOS', datos })
     if (args[0] === 'resp') return quiz.responder({ sock, msg, from, args })
     await quiz.hacerPregunta({ sock, from, quoted: msg })
   }

@@ -1,12 +1,5 @@
-Los 4 bancos de preguntas van comprimidos en formato gzip:
+Los bancos de preguntas NO se guardan en este repositorio.
+El bot los descarga automáticamente al primer uso desde el repo SOSI-CODEX-wed
+y los cachea en ./datos (antonimos.json, sinonimos.json, Series.json, cultura.json).
 
-  antonimos.json.gz  (500 preguntas)
-  sinonimos.json.gz  (500 preguntas)
-  series.json.gz     (1000 preguntas)
-  cultura.json.gz    (913 preguntas)
-
-El bot los descomprime solo al arrancar (plugins/*.js usan zlib.gunzipSync).
-Cada archivo .gz contiene un array JSON de objetos { n, pregunta, opciones:{A,B,C,D}, clave, respuesta }.
-
-Para regenerar los .gz desde un JSON plano:
-  gzip -9 datos/archivo.json
+Ver bancos.js para las URLs y la lógica de caché.

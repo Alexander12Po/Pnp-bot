@@ -1,15 +1,20 @@
 // Motor de preguntas: elige una al azar, arma los botones y corrige la respuesta.
 // Compartido por los 4 plugins (antonimos, sinonimos, series, cultura).
+// initQuizPlugin ahora acepta el banco ya cargado (array datos).
 import { rapido, enviarBotones } from '../botones.js'
 import { registrarPunto } from '../puntos.js'
 
-// preguntas activas por chat: jid -> { pregunta, plugin }
+// preguntas activas por chat: jid -> { pregunta, categoria }
 const activas = new Map()
 
 export function initQuizPlugin({ categoria, titulo, datos }) {
   const elegir = () => datos[Math.floor(Math.random() * datos.length)]
 
   async function hacerPregunta({ sock, from, quoted }) {
+    if (!datos.length) {
+      await sock.sendMessage(from, { text: 'El banco de preguntas no está disponible todavía. Intenta en un momento.' }, { quoted })
+      return
+    }
     const p = elegir()
     activas.set(from, { pregunta: p, categoria })
     const letras = ['A', 'B', 'C', 'D']
