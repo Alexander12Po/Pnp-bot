@@ -5,18 +5,25 @@ import { MongoClient } from 'mongodb'
 
 let coleccionCache = null
 
+// Límite de espera por operación: si Mongo tarda más de 2 s, seguimos sin él (modo memoria)
+const LIMITE_MS = 2_000
+
+function conLimite(promesa) {
+  return Promise.race([
+    promesa,
+    new Promise(resuelve => setTimeout(() => resuelve(null), LIMITE_MS))
+  ])
+}
+
 async function coleccion() {
   if (coleccionCache) return coleccionCache
   const uri = process.env.MONGODB_URI
   if (!uri) return null
   try {
-    const cliente = new MongoClient(uri, { serverSelectionTimeoutMS: 5000 })
+    const cliente = new MongoClient(uri, { serverSelectionTimeoutMS: LIMITE_MS })
     const promesa = cliente.connect()
-    // Límite de espera: si Mongo tarda más de 5 s, seguimos sin él (modo memoria)
-    const listo = await Promise.race([
-      promesa.then(() => true),
-      new Promise(resuelve => setTimeout(() => resuelve(false), 5000))
-    ])
+    // Límite de espera: si Mongo tarda demasiado, seguimos sin él (modo memoria)
+    const listo = await conLimite(promesa.then(() => true))
     if (!listo) {
       console.error('[quiz-estado] MongoDB tardó demasiado; funcionando sin persistencia.')
       promesa.catch(() => {})
@@ -33,16 +40,13 @@ async function coleccion() {
 // Guarda (crea o reemplaza) la sesión de un chat+comando
 export async function guardarQuiz(clave, estado) {
   try {
-    const col = await Promise.race([
-      coleccion(),
-      new Promise(resuelve => setTimeout(() => resuelve(null), 5000))
-    ])
+    const col = await conLimite(coleccion())
     if (!col) return
-    await col.updateOne(
+    await conLimite(col.updateOne(
       { _id: clave },
       { $set: { estado: JSON.stringify(estado) } },
       { upsert: true }
-    )
+    ))
   } catch (e) {
     console.error(`[quiz-estado] guardar "${clave}":`, e.message)
   }
@@ -51,15 +55,9 @@ export async function guardarQuiz(clave, estado) {
 // Devuelve la sesión guardada o null si no hay / está dañada
 export async function cargarQuiz(clave) {
   try {
-    const col = await Promise.race([
-      coleccion(),
-      new Promise(resuelve => setTimeout(() => resuelve(null), 5000))
-    ])
+    const col = await conLimite(coleccion())
     if (!col) return null
-    const doc = await Promise.race([
-      col.findOne({ _id: clave }),
-      new Promise(resuelve => setTimeout(() => resuelve(null), 5000))
-    ])
+    const doc = await conLimite(col.findOne({ _id: clave }))
     if (!doc?.estado) return null
     return JSON.parse(doc.estado)
   } catch (e) {
@@ -72,18 +70,12 @@ export async function cargarQuiz(clave) {
 // dos toques casi juntos. Devuelve true solo para quien reclamó primero.
 export async function reclamarPregunta(clave, idxPregunta, respuesta) {
   try {
-    const col = await Promise.race([
-      coleccion(),
-      new Promise(resuelve => setTimeout(() => resuelve(null), 5000))
-    ])
+    const col = await conLimite(coleccion())
     if (!col) return true // sin Mongo: se permite avanzar (modo memoria)
-    const r = await Promise.race([
-      col.updateOne(
-        { _id: clave, [`estado.ronda.${idxPregunta}.respondida`]: null },
-        { $set: { [`estado.ronda.${idxPregunta}.respondida`]: respuesta } }
-      ),
-      new Promise(resuelve => setTimeout(() => resuelve(null), 5000))
-    ])
+    const r = await conLimite(col.updateOne(
+      { _id: clave, [`estado.ronda.${idxPregunta}.respondida`]: null },
+      { $set: { [`estado.ronda.${idxPregunta}.respondida`]: respuesta } }
+    ))
     if (r === null) return true // Mongo tardó demasiado: mejor avanzar que trabar
     return r.modifiedCount > 0
   } catch (e) {

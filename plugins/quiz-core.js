@@ -2,7 +2,7 @@
 // Cada comando (cultura, sinonimos, antonimos, series) tiene SU PROPIA sesión por chat:
 // la clave es "categoria|chat", así nunca se mezclan bancos ni rondas.
 // La sesión se guarda en MongoDB y sobrevive a reinicios de Render. En grupo se espera
-// 5 s desde la primera respuesta y se avanza UNA sola vez; en privado se avanza al instante.
+// 1 s desde la primera respuesta y se avanza UNA sola vez; en privado se avanza al instante.
 import { rapido, enviarBotones } from '../botones.js'
 import { registrarPunto } from '../puntos.js'
 import { cargarQuiz, guardarQuiz, reclamarPregunta, borrarQuiz } from './estado-quiz.js'
@@ -11,7 +11,7 @@ import { cargarQuiz, guardarQuiz, reclamarPregunta, borrarQuiz } from './estado-
 const activos = new Map()
 
 const GRUPO = jid => String(jid || '').endsWith('@g.us')
-const TIEMPO_GRUPO = 5_000
+const TIEMPO_GRUPO = 1_000
 const LETRAS = ['A', 'B', 'C', 'D']
 
 function normalizarJid(jid) {
