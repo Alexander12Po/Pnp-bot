@@ -6,6 +6,8 @@ import { fileURLToPath } from 'url'
 import { botConfig } from './config.js'
 import { leerBoton } from './botones.js'
 import { registrarPunto, obtenerPuntos, obtenerRanking } from './puntos.js'
+import { categoriaDeLetra } from './plugins/quiz-core.js'
+import { limpiarSesionesQuiz } from './plugins/estado-quiz.js'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
@@ -41,6 +43,9 @@ async function loadPlugins() {
 }
 
 await loadPlugins()
+
+// Sesiones de estudio dañadas fuera; la sesión de WhatsApp no se toca
+await limpiarSesionesQuiz()
 
 // Anti-duplicados: el mismo mensaje/pulsación no se procesa dos veces
 const vistos = new Map()
@@ -78,9 +83,12 @@ export async function handler(sock, m) {
     body = botConfig.prefix + sinPrefijo
   }
 
-  // Una letra sola (A-D) responde la pregunta activa de cultura
+  // Una letra sola (A-D) responde la pregunta vigente del ÚLTIMO comando que
+  // envió una pregunta a este chat (cultura, sinonimos, antonimos o series)
   const letraSuelta = !idBoton && /^[abcd]$/.test(sinPrefijo)
-  if (letraSuelta) body = `${botConfig.prefix}cultura resp ${sinPrefijo}`
+  const categoriaLetra = letraSuelta ? categoriaDeLetra(from) : null
+  if (letraSuelta && categoriaLetra) body = `${botConfig.prefix}${categoriaLetra} resp ${sinPrefijo}`
+  if (letraSuelta && !categoriaLetra) return
 
   let prefijoUsado = null
   for (const p of [botConfig.prefix, '/']) {

@@ -1,14 +1,17 @@
 // Motor de rondas de preguntas (port de plugins/series.js y palabras.js de SOSI-CODEX-wed).
-// Un quiz por chat. En privado solo su dueño avanza; en grupo cada participante recibe su
-// ✅/❌ una vez por pregunta, y a los 15 s de la primera respuesta se avanza una sola vez.
+// Cada comando (cultura, sinonimos, antonimos, series) tiene SU PROPIA sesión por chat:
+// la clave es "categoria|chat", así nunca se mezclan bancos ni rondas.
+// La sesión se guarda en MongoDB y sobrevive a reinicios de Render. En grupo se espera
+// 5 s desde la primera respuesta y se avanza UNA sola vez; en privado se avanza al instante.
 import { rapido, enviarBotones } from '../botones.js'
 import { registrarPunto } from '../puntos.js'
+import { cargarQuiz, guardarQuiz, reclamarPregunta, borrarQuiz } from './estado-quiz.js'
 
-// quizzes activos por chat: jid -> { titulo, ronda, timer }
+// quizzes activos en memoria: "categoria|jid" -> estado
 const activos = new Map()
 
 const GRUPO = jid => String(jid || '').endsWith('@g.us')
-const TIEMPO_GRUPO = 15_000
+const TIEMPO_GRUPO = 5_000
 const LETRAS = ['A', 'B', 'C', 'D']
 
 function normalizarJid(jid) {
@@ -16,7 +19,16 @@ function normalizarJid(jid) {
   return numero + '@s.whatsapp.net'
 }
 
+// Último comando que envió una pregunta a cada chat: una letra escrita (A-D)
+// cuenta para ese comando, no siempre para cultura.
+const ultimoComando = new Map()
+export function categoriaDeLetra(from) {
+  return ultimoComando.get(from) || null
+}
+
 export function initQuizPlugin({ categoria, titulo, pie, datos, tamanoRonda = 10 }) {
+
+  const claveDe = from => `${categoria}|${from}`
 
   function elegirPreguntas() {
     const copia = [...datos]
@@ -24,7 +36,29 @@ export function initQuizPlugin({ categoria, titulo, pie, datos, tamanoRonda = 10
       const j = Math.floor(Math.random() * (i + 1));
       [copia[i], copia[j]] = [copia[j], copia[i]]
     }
-    return copia.slice(0, Math.min(tamanoRonda, copia.length)).map(q => ({ q, respondida: null, locked: false, quienes: new Map() }))
+    return copia.slice(0, Math.min(tamanoRonda, copia.length)).map(q => ({
+      q, respondida: null, locked: false, quienes: new Map()
+    }))
+  }
+
+  // MongoDB guarda JSON plano: el Map de participantes se convierte a array
+  function plano(estado) {
+    return {
+      titulo: estado.titulo,
+      ronda: estado.ronda.map(it => ({
+        q: it.q,
+        respondida: it.respondida,
+        locked: it.locked,
+        quienes: [...it.quienes]
+      }))
+    }
+  }
+
+  function revivir(estado) {
+    for (const it of estado.ronda || []) it.quienes = new Map(it.quienes || [])
+    estado.timer = null
+    estado.avanzando = false
+    return estado
   }
 
   function barra(idx, total) {
@@ -51,6 +85,7 @@ export function initQuizPlugin({ categoria, titulo, pie, datos, tamanoRonda = 10
   }
 
   async function mandarPregunta({ sock, from, item, idx, total }) {
+    ultimoComando.set(from, categoria)
     const botones = LETRAS
       .filter(l => item.q.opciones[l])
       .map(l => rapido(`${l}) ${item.q.opciones[l]}`, `.${categoria} resp ${item.q.n} ${l}`))
@@ -65,13 +100,17 @@ export function initQuizPlugin({ categoria, titulo, pie, datos, tamanoRonda = 10
     if (estado?.timer) { clearTimeout(estado.timer); estado.timer = null }
   }
 
+  // Pasa a la siguiente pregunta pendiente o cierra la ronda con el resumen
   async function avanzar({ sock, from, estado }) {
     const idx = estado.ronda.findIndex(it => !it.respondida)
     if (idx !== -1) {
+      await guardarQuiz(claveDe(from), plano(estado))
       await mandarPregunta({ sock, from, item: estado.ronda[idx], idx, total: estado.ronda.length })
       return
     }
-    activos.delete(from)
+    const clave = claveDe(from)
+    activos.delete(clave)
+    await borrarQuiz(clave)
     const total = estado.ronda.length
     const aciertos = estado.ronda.filter(it => it.respondida === 'bien').length
     await sock.sendMessage(from, {
@@ -88,42 +127,79 @@ export function initQuizPlugin({ categoria, titulo, pie, datos, tamanoRonda = 10
     })
   }
 
-  // Corrige un toque. Devuelve true si había una ronda activa en este chat.
+  async function avanzarSinTrabar({ sock, from, estado }) {
+    estado.avanzando = true
+    try { await avanzar({ sock, from, estado }) }
+    catch (e) { console.error(`[${categoria}] avanzar:`, e.message) }
+    finally { estado.avanzando = false }
+  }
+
+  // Corrige un toque. n = número de pregunta (null/NaN para "la pregunta vigente",
+  // que es como llega una letra escrita). Devuelve true si había sesión en este chat.
   async function procesar({ sock, msg, from, n, letra }) {
-    const estado = activos.get(from)
-    if (!estado) return false
-    // Se busca aunque ya se haya pasado a la siguiente: los rezagados
-    // igual reciben su ✅/❌, sin avanzar otra vez.
-    const item = estado.ronda.find(it => it.q.n === n)
+    const clave = claveDe(from)
+    let estado = activos.get(clave)
+    if (!estado) {
+      // Tras un reinicio la sesión se recupera de MongoDB y continúa donde quedó
+      const guardado = await cargarQuiz(clave)
+      if (!guardado) return false
+      estado = revivir(guardado)
+      activos.set(clave, estado)
+    }
+    if (estado.avanzando) return true
+
+    const idxPendiente = estado.ronda.findIndex(it => !it.respondida)
+    const item = Number.isInteger(n)
+      ? estado.ronda.find(it => it.q.n === n)
+      : (idxPendiente !== -1 ? estado.ronda[idxPendiente] : null)
     if (!item) return true // pregunta que no es de esta ronda: nada que hacer
+    const idxItem = estado.ronda.indexOf(item)
 
     const bien = letra === item.q.clave
     await sock.sendMessage(from, { react: { text: bien ? '✅' : '❌', key: msg.key } }).catch(() => {})
 
+    const quien = normalizarJid(msg.key.participant || msg.key.remoteJid || from)
+    const yaEstaba = item.respondida !== null
+
     if (!GRUPO(from)) {
-      // En privado la corrige y avanza de inmediato; solo su dueño tiene el chat
+      // En privado se corrige y avanza al instante; solo su dueño tiene el chat
+      if (yaEstaba) return true
+      const reclamo = await reclamarPregunta(clave, idxItem, bien ? 'bien' : 'mal')
+      if (!reclamo) return true
       item.respondida = bien ? 'bien' : 'mal'
-      if (bien) await registrarPunto(msg.key.participant || msg.key.remoteJid || from, categoria)
+      if (bien) registrarPunto(quien, categoria).catch(() => {})
       limpiarTimer(estado)
-      await avanzar({ sock, from, estado })
+      await avanzarSinTrabar({ sock, from, estado })
       return true
     }
 
-    // En grupo: cada persona recibe su ✅/❌ (ya contado con la reacción de arriba)
-    // una sola vez por pregunta; los toques repetidos no suman puntos.
-    const quien = normalizarJid(msg.key.participant || msg.key.remoteJid || from)
-    if (!item.quienes.has(quien)) {
-      item.quienes.set(quien, bien)
-      if (bien) await registrarPunto(quien, categoria)
+    // En grupo: cada persona recibe su ✅/❌ una sola vez por pregunta; los toques
+    // repetidos no vuelven a contar. El primer toque fija la respuesta de forma
+    // atómica en MongoDB y programa el avance; nadie puede avanzar dos veces.
+    const primeraVezDeEste = !item.quienes.has(quien)
+    if (primeraVezDeEste) item.quienes.set(quien, bien)
+    if (primeraVezDeEste && bien) registrarPunto(quien, categoria).catch(() => {})
+
+    if (yaEstaba) {
+      // Ya se respondió: si el temporizador se perdió por un reinicio, este toque hace avanzar
+      if (!estado.timer) await avanzarSinTrabar({ sock, from, estado })
+      return true
     }
 
-    if (!item.locked) {
-      item.locked = true
-      estado.timer = setTimeout(() => {
-        avanzar({ sock, from, estado })
-          .catch(e => console.error(`[${categoria}]`, e.message))
-      }, TIEMPO_GRUPO)
+    const reclamo = await reclamarPregunta(clave, idxItem, bien ? 'bien' : 'mal')
+    if (!reclamo) {
+      // Otro toque casi simultáneo fijó la respuesta primero: se recarga y él avanza
+      const fresco = await cargarQuiz(clave)
+      if (fresco) activos.set(clave, revivir(fresco))
+      return true
     }
+    item.respondida = bien ? 'bien' : 'mal'
+    item.locked = true
+
+    estado.timer = setTimeout(() => {
+      estado.timer = null
+      avanzarSinTrabar({ sock, from, estado })
+    }, TIEMPO_GRUPO)
     return true
   }
 
@@ -132,24 +208,30 @@ export function initQuizPlugin({ categoria, titulo, pie, datos, tamanoRonda = 10
       await sock.sendMessage(from, { text: 'El banco de preguntas no está disponible todavía. Intenta en un momento.' }, { quoted })
       return
     }
+    const clave = claveDe(from)
+    let estado = activos.get(clave)
+    if (!estado) {
+      const guardado = await cargarQuiz(clave)
+      if (guardado) estado = revivir(guardado)
+    }
+
     // Si hay una ronda a medias en este chat, continúa donde quedó
-    const enCurso = activos.get(from)
-    if (enCurso) {
-      const idx = enCurso.ronda.findIndex(it => !it.respondida)
+    if (estado) {
+      const idx = estado.ronda.findIndex(it => !it.respondida)
       if (idx !== -1) {
-        await mandarPregunta({ sock, from, item: enCurso.ronda[idx], idx, total: enCurso.ronda.length })
+        activos.set(clave, estado)
+        ultimoComando.set(from, categoria)
+        await mandarPregunta({ sock, from, item: estado.ronda[idx], idx, total: estado.ronda.length })
         return
       }
     }
-    limpiarTimer(enCurso)
+    limpiarTimer(estado)
     const ronda = elegirPreguntas()
-    activos.set(from, { titulo, ronda, timer: null })
+    const nuevo = { titulo, ronda, timer: null, avanzando: false }
+    activos.set(clave, nuevo)
+    await guardarQuiz(clave, plano(nuevo))
     await mandarPregunta({ sock, from, item: ronda[0], idx: 0, total: ronda.length })
   }
 
-  function sinActiva(sock, from, quoted) {
-    return sock.sendMessage(from, { text: `No hay ronda activa. Escribe .${categoria} para empezar una.` }, { quoted })
-  }
-
-  return { hacerPregunta, procesar, sinActiva, tieneActiva: jid => activos.has(jid) }
+  return { hacerPregunta, procesar }
 }

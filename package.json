@@ -4,14 +4,14 @@
   "type": "module",
   "scripts": {
     "start": "node index.js",
-    "build": "node --check index.js && node --check handler.js && node --check botones.js && node --check puntos.js"
+    "build": "node --check index.js && node --check handler.js && node --check botones.js && node --check puntos.js && node --check bancos.js && node --check mongoAuth.js && node --check cultura.js && node --check plugins/menu.js && node --check plugins/puntos.js && node --check plugins/ranking.js && node --check plugins/personalidad.js && node --check plugins/quiz-core.js && node --check plugins/estado-quiz.js && node --check plugins/cultura.js && node --check plugins/sinonimos.js && node --check plugins/antonimos.js && node --check plugins/series.js"
   },
   "engines": {
     "node": ">=20"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.45.0",
-    "@whiskeysockets/baileys": "7.3.1"
+    "@whiskeysockets/baileys": "7.3.1",
     "mongodb": "^6.22.0",
     "pino": "^9",
     "qrcode": "^1.5"

@@ -10,8 +10,9 @@ export default {
     const quiz = initQuizPlugin({ categoria: 'cultura', titulo: 'CULTURA GENERAL', pie: '🛡️ PNP Bot · Cultura General', datos, tamanoRonda: 100 })
     if (args[0] === 'resp') {
       const n = parseInt(args[1], 10)
-      const letra = String(args[2] || '').trim().toUpperCase()
-      if (Number.isInteger(n)) await quiz.procesar({ sock, msg, from, n, letra })
+      // Letra escrita suelta (".cultura resp A") o botón (".cultura resp <n> <letra>")
+      const letra = String((Number.isInteger(n) ? args[2] : args[1]) || '').trim().toUpperCase()
+      await quiz.procesar({ sock, msg, from, n: Number.isInteger(n) ? n : null, letra })
       return
     }
     await quiz.hacerPregunta({ sock, from, quoted: msg })
