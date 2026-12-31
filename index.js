@@ -1,37 +1,34 @@
-// Bot PNP — WhatsApp bot con preguntas de Antónimos, Sinónimos, Series y Cultura
 import http from 'node:http'
+import { rm } from 'node:fs/promises'
 import makeWASocket, {
+  useMultiFileAuthState,
   DisconnectReason,
   fetchLatestBaileysVersion
 } from '@whiskeysockets/baileys'
 import pino from 'pino'
 import QRCode from 'qrcode'
 import { handler } from './handler.js'
-import { useMongoAuthState } from './mongoAuth.js'
 
 const PORT = process.env.PORT || 3000
 const CLAVE = process.env.QR_KEY
+const SESION = './sesion'
 
 let qrActual = null
 let conectado = false
-let errorConexion = null
 
+// ---------- VINCULACIÓN ----------
 async function conectar() {
-  const { state, saveCreds, borrarSesion } = await useMongoAuthState()
+  const { state, saveCreds } = await useMultiFileAuthState(SESION)
   const { version } = await fetchLatestBaileysVersion()
   const sock = makeWASocket({ version, auth: state, logger: pino({ level: 'silent' }) })
 
   sock.ev.on('creds.update', saveCreds)
 
   sock.ev.on('connection.update', async ({ connection, lastDisconnect, qr }) => {
-    if (qr) {
-      qrActual = qr
-      errorConexion = null
-    }
+    if (qr) qrActual = qr
     if (connection === 'open') {
       conectado = true
       qrActual = null
-      errorConexion = null
       console.log('Bot conectado')
     }
     if (connection === 'close') {
@@ -39,8 +36,9 @@ async function conectar() {
       qrActual = null
       const codigo = lastDisconnect?.error?.output?.statusCode
       console.log('Conexión cerrada:', codigo)
+      // Si cerraste la sesión desde el celular, se borra para pedir QR nuevo
       if (codigo === DisconnectReason.loggedOut) {
-        await borrarSesion()
+        await rm(SESION, { recursive: true, force: true })
       }
       setTimeout(iniciar, 3000)
     }
@@ -55,35 +53,32 @@ async function conectar() {
 }
 
 function iniciar() {
-  errorConexion = null
   conectar().catch(e => {
-    errorConexion = e.message
     console.error(e)
     setTimeout(iniciar, 5000)
   })
 }
 
+// ---------- PÁGINA DEL QR ----------
 http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost')
-  if (url.pathname.toLowerCase() !== '/qr') return res.end('Bot activo')
+  if (url.pathname !== '/qr') return res.end('Bot activo')
 
   res.setHeader('Content-Type', 'text/html; charset=utf-8')
-  const claveRecibida = url.searchParams.get('clave') || url.searchParams.get('key')
-  if (!CLAVE || claveRecibida !== CLAVE) {
+  if (!CLAVE || url.searchParams.get('clave') !== CLAVE) {
     res.statusCode = 403
-    return res.end('<meta name="viewport" content="width=device-width"><body style="font-family:sans-serif;text-align:center"><h2>Acceso protegido</h2><p>Abre esta página con la clave QR configurada en Render.</p></body>')
+    return res.end('Clave incorrecta')
   }
 
-  let cuerpo = '<h2>Esperando el QR...</h2><p>El bot está conectando. Actualiza en unos segundos.</p>'
-  if (conectado) cuerpo = '<h2>Bot conectado</h2><p>Ya no necesitas escanear un QR.</p>'
+  let cuerpo = '<h2>Generando QR...</h2>'
+  if (conectado) cuerpo = '<h2>✅ Bot conectado</h2>'
   else if (qrActual) {
-    const imagen = await QRCode.toDataURL(qrActual, { width: 300, margin: 2 })
-    cuerpo = '<h2>Escanea con WhatsApp</h2><img alt="Código QR de WhatsApp" src="' + imagen + '"><p>WhatsApp → Dispositivos vinculados → Vincular dispositivo</p>'
-  } else if (errorConexion) {
-    cuerpo = '<h2>No se pudo conectar todavía</h2><p>Revisa la configuración de MongoDB en Render y actualiza esta página.</p>'
+    const imagen = await QRCode.toDataURL(qrActual, { width: 300 })
+    cuerpo = `<h2>Escanea con WhatsApp</h2><img src="${imagen}">`
   }
-
-  res.end('<meta name="viewport" content="width=device-width"><meta http-equiv="refresh" content="5"><body style="text-align:center;font-family:sans-serif;padding:24px">' + cuerpo + '</body>')
+  res.end(`<meta name="viewport" content="width=device-width">
+<meta http-equiv="refresh" content="5">
+<body style="text-align:center;font-family:sans-serif">${cuerpo}</body>`)
 }).listen(PORT, () => console.log('Web en puerto ' + PORT))
 
 iniciar()
