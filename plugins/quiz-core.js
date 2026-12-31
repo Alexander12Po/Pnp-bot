@@ -58,6 +58,8 @@ export function initQuizPlugin({ categoria, titulo, pie, datos, tamanoRonda = 10
     for (const it of estado.ronda || []) it.quienes = new Map(it.quienes || [])
     estado.timer = null
     estado.avanzando = false
+    estado.enviada = null
+    estado.cerrada = false
     return estado
   }
 
@@ -104,10 +106,18 @@ export function initQuizPlugin({ categoria, titulo, pie, datos, tamanoRonda = 10
   async function avanzar({ sock, from, estado }) {
     const idx = estado.ronda.findIndex(it => !it.respondida)
     if (idx !== -1) {
+      // Anti-duplicado: si varios toques casi simultáneos disparan el avance,
+      // solo el primero envía la siguiente pregunta. Los demás la encuentran
+      // ya marcada como enviada y no la reenvían.
+      if (estado.enviada === idx) return
+      estado.enviada = idx
       await guardarQuiz(claveDe(from), plano(estado))
       await mandarPregunta({ sock, from, item: estado.ronda[idx], idx, total: estado.ronda.length })
       return
     }
+    // Anti-duplicado también al cerrar: el resumen final se manda una sola vez.
+    if (estado.cerrada) return
+    estado.cerrada = true
     const clave = claveDe(from)
     activos.delete(clave)
     await borrarQuiz(clave)
@@ -181,25 +191,26 @@ export function initQuizPlugin({ categoria, titulo, pie, datos, tamanoRonda = 10
     if (primeraVezDeEste && bien) registrarPunto(quien, categoria).catch(() => {})
 
     if (yaEstaba) {
-      // Ya se respondió: si el temporizador se perdió por un reinicio, este toque hace avanzar
+      // Ya se respondió: si el temporizador se perdió por un reinicio, este toque hace avanzar.
+      // Si el avance normal ya envió la siguiente pregunta, el control anti-duplicado
+      // de "avanzar" evita que se reenvíe.
       if (!estado.timer) await avanzarSinTrabar({ sock, from, estado })
       return true
     }
 
     const reclamo = await reclamarPregunta(clave, idxItem, bien ? 'bien' : 'mal')
-    if (!reclamo) {
-      // Otro toque casi simultáneo fijó la respuesta primero: se recarga y él avanza
-      const fresco = await cargarQuiz(clave)
-      if (fresco) activos.set(clave, revivir(fresco))
-      return true
-    }
+    if (!reclamo) return true // otro toque casi simultáneo ya fijó la respuesta y ya programó el avance
     item.respondida = bien ? 'bien' : 'mal'
     item.locked = true
 
-    estado.timer = setTimeout(() => {
-      estado.timer = null
-      avanzarSinTrabar({ sock, from, estado })
-    }, TIEMPO_GRUPO)
+    // Un solo temporizador aunque dos toques pasen el reclamo a la vez (p. ej. sin Mongo):
+    // así el avance solo se programa una vez.
+    if (!estado.timer) {
+      estado.timer = setTimeout(() => {
+        estado.timer = null
+        avanzarSinTrabar({ sock, from, estado })
+      }, TIEMPO_GRUPO)
+    }
     return true
   }
 
@@ -227,7 +238,7 @@ export function initQuizPlugin({ categoria, titulo, pie, datos, tamanoRonda = 10
     }
     limpiarTimer(estado)
     const ronda = elegirPreguntas()
-    const nuevo = { titulo, ronda, timer: null, avanzando: false }
+    const nuevo = { titulo, ronda, timer: null, avanzando: false, enviada: null, cerrada: false }
     activos.set(clave, nuevo)
     await guardarQuiz(clave, plano(nuevo))
     await mandarPregunta({ sock, from, item: ronda[0], idx: 0, total: ronda.length })
