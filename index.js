@@ -1,24 +1,23 @@
 import http from 'node:http'
-import { rm } from 'node:fs/promises'
 import makeWASocket, {
-  useMultiFileAuthState,
   DisconnectReason,
   fetchLatestBaileysVersion
 } from '@whiskeysockets/baileys'
 import pino from 'pino'
 import QRCode from 'qrcode'
 import { handler } from './handler.js'
+import { useMongoAuthState } from './mongoAuth.js'
 
 const PORT = process.env.PORT || 3000
 const CLAVE = process.env.QR_KEY
-const SESION = './sesion'
 
 let qrActual = null
 let conectado = false
 
 // ---------- VINCULACIÓN ----------
 async function conectar() {
-  const { state, saveCreds } = await useMultiFileAuthState(SESION)
+  // Sesión guardada en MongoDB: sobrevive a los deploys y reinicios de Render.
+  const { state, saveCreds, borrarSesion } = await useMongoAuthState()
   const { version } = await fetchLatestBaileysVersion()
   const sock = makeWASocket({ version, auth: state, logger: pino({ level: 'silent' }) })
 
@@ -36,9 +35,9 @@ async function conectar() {
       qrActual = null
       const codigo = lastDisconnect?.error?.output?.statusCode
       console.log('Conexión cerrada:', codigo)
-      // Si cerraste la sesión desde el celular, se borra para pedir QR nuevo
+      // Si cerraste la sesión desde el celular, se borra de Mongo para pedir QR nuevo
       if (codigo === DisconnectReason.loggedOut) {
-        await rm(SESION, { recursive: true, force: true })
+        await borrarSesion()
       }
       setTimeout(iniciar, 3000)
     }
