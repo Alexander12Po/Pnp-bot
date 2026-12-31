@@ -2,9 +2,13 @@
   "name": "bot-pnp",
   "version": "1.0.0",
   "type": "module",
-  "scripts": { "start": "node index.js" },
+  "scripts": {
+    "start": "node index.js",
+    "build": "node --check index.js && node --check handler.js && node --check botones.js && node --check puntos.js"
+  },
   "engines": { "node": ">=20" },
   "dependencies": {
+    "@supabase/supabase-js": "^2.45.0",
     "@whiskeysockets/baileys": "7.0.0-rc13",
     "pino": "^9",
     "qrcode": "^1.5"

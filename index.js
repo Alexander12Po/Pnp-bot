@@ -1,3 +1,4 @@
+// Bot PNP — WhatsApp bot con preguntas de Antónimos, Sinónimos, Series y Cultura
 import http from 'node:http'
 import { rm } from 'node:fs/promises'
 import makeWASocket, {
@@ -16,7 +17,6 @@ const SESION = './sesion'
 let qrActual = null
 let conectado = false
 
-// ---------- VINCULACIÓN ----------
 async function conectar() {
   const { state, saveCreds } = await useMultiFileAuthState(SESION)
   const { version } = await fetchLatestBaileysVersion()
@@ -36,7 +36,6 @@ async function conectar() {
       qrActual = null
       const codigo = lastDisconnect?.error?.output?.statusCode
       console.log('Conexión cerrada:', codigo)
-      // Si cerraste la sesión desde el celular, se borra para pedir QR nuevo
       if (codigo === DisconnectReason.loggedOut) {
         await rm(SESION, { recursive: true, force: true })
       }
@@ -59,7 +58,7 @@ function iniciar() {
   })
 }
 
-// ---------- PÁGINA DEL QR ----------
+// Página web para ver el QR (igual que tu Pnp-bot)
 http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost')
   if (url.pathname !== '/qr') return res.end('Bot activo')
@@ -71,14 +70,12 @@ http.createServer(async (req, res) => {
   }
 
   let cuerpo = '<h2>Generando QR...</h2>'
-  if (conectado) cuerpo = '<h2>✅ Bot conectado</h2>'
+  if (conectado) cuerpo = '<h2>Bot conectado</h2>'
   else if (qrActual) {
     const imagen = await QRCode.toDataURL(qrActual, { width: 300 })
-    cuerpo = `<h2>Escanea con WhatsApp</h2><img src="${imagen}">`
+    cuerpo = '<h2>Escanea con WhatsApp</h2><img src="' + imagen + '">'
   }
-  res.end(`<meta name="viewport" content="width=device-width">
-<meta http-equiv="refresh" content="5">
-<body style="text-align:center;font-family:sans-serif">${cuerpo}</body>`)
+  res.end('<meta name="viewport" content="width=device-width"><meta http-equiv="refresh" content="5"><body style="text-align:center;font-family:sans-serif">' + cuerpo + '</body>')
 }).listen(PORT, () => console.log('Web en puerto ' + PORT))
 
 iniciar()
