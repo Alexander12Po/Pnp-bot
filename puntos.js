@@ -1,13 +1,29 @@
-// Puntos de jugadores guardados en Supabase (Data API con la anon key)
+// Puntos de jugadores guardados en Supabase (Data API con la anon key).
+// Si faltan SUPABASE_URL o SUPABASE_ANON_KEY, el bot arranca igual y solo
+// avisa: los puntos no se guardan hasta configurar las variables.
 import { createClient } from '@supabase/supabase-js'
 
-const supabase = createClient(
-  process.env.SUPABASE_URL,
-  process.env.SUPABASE_ANON_KEY
-)
+let clienteCache = null
+let avisoDado = false
+
+function cliente() {
+  if (!process.env.SUPABASE_URL || !process.env.SUPABASE_ANON_KEY) {
+    if (!avisoDado) {
+      console.warn('Faltan SUPABASE_URL o SUPABASE_ANON_KEY: los puntos no se guardarán.')
+      avisoDado = true
+    }
+    return null
+  }
+  if (!clienteCache) {
+    clienteCache = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_ANON_KEY)
+  }
+  return clienteCache
+}
 
 // Suma 1 punto a un jugador en una categoría (crea la fila si no existe)
 export async function registrarPunto(jugador, categoria) {
+  const supabase = cliente()
+  if (!supabase) return
   const numero = String(jugador).split('@')[0].split(':')[0]
   const { data, error } = await supabase
     .from('pnp_puntos')
@@ -32,6 +48,8 @@ export async function registrarPunto(jugador, categoria) {
 
 // Puntos totales de un jugador (suma de todas sus categorías)
 export async function obtenerPuntos(jugador) {
+  const supabase = cliente()
+  if (!supabase) return []
   const numero = String(jugador).split('@')[0].split(':')[0]
   const { data, error } = await supabase
     .from('pnp_puntos')
@@ -43,6 +61,8 @@ export async function obtenerPuntos(jugador) {
 
 // Top 10 de una categoría (o de todas si no se pasa categoría)
 export async function obtenerRanking(categoria) {
+  const supabase = cliente()
+  if (!supabase) return []
   let query = supabase
     .from('pnp_puntos')
     .select('jugador, categoria, puntos')
