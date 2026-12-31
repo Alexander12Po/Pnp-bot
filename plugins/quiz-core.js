@@ -1,6 +1,6 @@
 // Motor de rondas de preguntas (port de plugins/series.js y palabras.js de SOSI-CODEX-wed).
-// Un quiz por chat. En privado solo su dueño avanza; en grupo el primer toque fija la
-// respuesta y a los 15 s se muestra la correcta y avanza una sola vez.
+// Un quiz por chat. En privado solo su dueño avanza; en grupo cada participante recibe su
+// ✅/❌ una vez por pregunta, y a los 15 s de la primera respuesta se avanza una sola vez.
 import { rapido, enviarBotones } from '../botones.js'
 import { registrarPunto } from '../puntos.js'
 
@@ -11,6 +11,11 @@ const GRUPO = jid => String(jid || '').endsWith('@g.us')
 const TIEMPO_GRUPO = 15_000
 const LETRAS = ['A', 'B', 'C', 'D']
 
+function normalizarJid(jid) {
+  const numero = String(jid || '').split('@')[0].split(':')[0]
+  return numero + '@s.whatsapp.net'
+}
+
 export function initQuizPlugin({ categoria, titulo, pie, datos, tamanoRonda = 10 }) {
 
   function elegirPreguntas() {
@@ -19,7 +24,13 @@ export function initQuizPlugin({ categoria, titulo, pie, datos, tamanoRonda = 10
       const j = Math.floor(Math.random() * (i + 1));
       [copia[i], copia[j]] = [copia[j], copia[i]]
     }
-    return copia.slice(0, Math.min(tamanoRonda, copia.length)).map(q => ({ q, respondida: null, locked: false }))
+    return copia.slice(0, Math.min(tamanoRonda, copia.length)).map(q => ({ q, respondida: null, locked: false, quienes: new Map() }))
+  }
+
+  function barra(idx, total) {
+    if (total <= 1) return ''
+    const llenos = Math.ceil(((idx + 1) / total) * 10)
+    return '▰'.repeat(llenos) + '▱'.repeat(10 - llenos)
   }
 
   function textoDe(q, idx, total) {
@@ -27,12 +38,11 @@ export function initQuizPlugin({ categoria, titulo, pie, datos, tamanoRonda = 10
       .filter(l => q.opciones[l])
       .map(l => `*${l}.*  ${q.opciones[l]}`)
       .join('\n')
-    const barra = total > 1 ? `${'▰'.repeat(idx + 1)}${'▱'.repeat(total - idx - 1)}  ${idx + 1}/${total}` : ''
     return (
       `╭─────────────────\n` +
       `│ 🧩 *${titulo}*\n` +
       `│ 📋 Pregunta *${idx + 1}* de *${total}*\n` +
-      `│ ${barra}\n` +
+      `│ ${barra(idx, total)}\n` +
       `╰─────────────────\n\n` +
       `❓ *${q.pregunta}*\n\n` +
       `${opciones}\n\n` +
@@ -53,15 +63,6 @@ export function initQuizPlugin({ categoria, titulo, pie, datos, tamanoRonda = 10
 
   function limpiarTimer(estado) {
     if (estado?.timer) { clearTimeout(estado.timer); estado.timer = null }
-  }
-
-  function textoCorrecta(q) {
-    return (
-      `╭─────────────────\n` +
-      `│ 📌 *RESPUESTA CORRECTA*\n` +
-      `╰─────────────────\n\n` +
-      `*${q.clave}.*  ${q.respuesta || q.opciones[q.clave] || ''}`
-    )
   }
 
   async function avanzar({ sock, from, estado }) {
@@ -87,44 +88,42 @@ export function initQuizPlugin({ categoria, titulo, pie, datos, tamanoRonda = 10
     })
   }
 
-  // En grupo: pasados los 15 s desde la primera respuesta, muestra la correcta y avanza
-  async function revelarYAvanzar({ sock, from, estado, item }) {
-    estado.timer = null
-    await sock.sendMessage(from, { text: textoCorrecta(item.q) })
-    await avanzar({ sock, from, estado })
-  }
-
   // Corrige un toque. Devuelve true si había una ronda activa en este chat.
   async function procesar({ sock, msg, from, n, letra }) {
     const estado = activos.get(from)
     if (!estado) return false
-    const item = estado.ronda.find(it => it.q.n === n && !it.respondida)
-    if (!item) return true // pregunta de una ronda vieja: nada que hacer
+    // Se busca aunque ya se haya pasado a la siguiente: los rezagados
+    // igual reciben su ✅/❌, sin avanzar otra vez.
+    const item = estado.ronda.find(it => it.q.n === n)
+    if (!item) return true // pregunta que no es de esta ronda: nada que hacer
 
     const bien = letra === item.q.clave
     await sock.sendMessage(from, { react: { text: bien ? '✅' : '❌', key: msg.key } }).catch(() => {})
 
-    const quien = msg.key.participant || msg.key.remoteJid || from
-    if (bien) await registrarPunto(quien, categoria)
-
     if (!GRUPO(from)) {
       // En privado la corrige y avanza de inmediato; solo su dueño tiene el chat
       item.respondida = bien ? 'bien' : 'mal'
-      if (!bien) await sock.sendMessage(from, { text: textoCorrecta(item.q) })
+      if (bien) await registrarPunto(msg.key.participant || msg.key.remoteJid || from, categoria)
       limpiarTimer(estado)
       await avanzar({ sock, from, estado })
       return true
     }
 
-    // En grupo: el primer toque cuenta; los demás solo ven su ✅/❌.
-    // A los 15 s se revela la correcta y se avanza una sola vez.
-    if (item.locked) return true
-    item.locked = true
-    item.respondida = bien ? 'bien' : 'mal'
-    estado.timer = setTimeout(() => {
-      revelarYAvanzar({ sock, from, estado, item })
-        .catch(e => console.error(`[${categoria}]`, e.message))
-    }, TIEMPO_GRUPO)
+    // En grupo: cada persona recibe su ✅/❌ (ya contado con la reacción de arriba)
+    // una sola vez por pregunta; los toques repetidos no suman puntos.
+    const quien = normalizarJid(msg.key.participant || msg.key.remoteJid || from)
+    if (!item.quienes.has(quien)) {
+      item.quienes.set(quien, bien)
+      if (bien) await registrarPunto(quien, categoria)
+    }
+
+    if (!item.locked) {
+      item.locked = true
+      estado.timer = setTimeout(() => {
+        avanzar({ sock, from, estado })
+          .catch(e => console.error(`[${categoria}]`, e.message))
+      }, TIEMPO_GRUPO)
+    }
     return true
   }
 
@@ -133,7 +132,16 @@ export function initQuizPlugin({ categoria, titulo, pie, datos, tamanoRonda = 10
       await sock.sendMessage(from, { text: 'El banco de preguntas no está disponible todavía. Intenta en un momento.' }, { quoted })
       return
     }
-    limpiarTimer(activos.get(from))
+    // Si hay una ronda a medias en este chat, continúa donde quedó
+    const enCurso = activos.get(from)
+    if (enCurso) {
+      const idx = enCurso.ronda.findIndex(it => !it.respondida)
+      if (idx !== -1) {
+        await mandarPregunta({ sock, from, item: enCurso.ronda[idx], idx, total: enCurso.ronda.length })
+        return
+      }
+    }
+    limpiarTimer(enCurso)
     const ronda = elegirPreguntas()
     activos.set(from, { titulo, ronda, timer: null })
     await mandarPregunta({ sock, from, item: ronda[0], idx: 0, total: ronda.length })

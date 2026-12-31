@@ -16,6 +16,9 @@ function normalizarJid(jid) {
   return numero + '@s.whatsapp.net'
 }
 
+// Quita tildes para comparar comandos: "Sinónimos" == "sinonimos"
+const quitarTildes = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+
 export const plugins = new Map()
 
 async function loadPlugins() {
@@ -69,8 +72,8 @@ export async function handler(sock, m) {
 
   if (!body) return
 
-  // Los nombres de categoría funcionan sin punto: "cultura", "antonimos", etc.
-  const sinPrefijo = body.trim().toLowerCase()
+  // Los nombres de categoría funcionan sin punto y sin tildes: "cultura", "Sinónimos", etc.
+  const sinPrefijo = quitarTildes(body.trim().toLowerCase())
   if (/^(menu|puntos|ranking|antonimos|sinonimos|series|cultura|personalidad)(\s+.*)?$/.test(sinPrefijo) && !sinPrefijo.startsWith(botConfig.prefix)) {
     body = botConfig.prefix + sinPrefijo
   }
@@ -86,14 +89,12 @@ export async function handler(sock, m) {
   if (!prefijoUsado) return
 
   const args = body.slice(prefijoUsado.length).trim().split(/ +/).filter(Boolean)
-  const cmdName = (args.shift() || '').toLowerCase()
+  const cmdName = quitarTildes((args.shift() || '').toLowerCase())
   const plugin = plugins.get(cmdName)
   if (!plugin) return
 
   const senderRaw = msg.key.participantAlt || msg.key.participant || msg.key.remoteJidAlt || msg.key.remoteJid
   const sender = normalizarJid(senderRaw)
-
-  if (!letraSuelta) sock.sendMessage(from, { react: { text: '📩', key: msg.key } }).catch(() => {})
 
   try {
     await plugin.exec({ sock, msg, from, args, sender, body })
