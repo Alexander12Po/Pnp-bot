@@ -1,9 +1,10 @@
-// Preguntas de SERIES (numéricas)
+// Preguntas de SERIES (numéricas) (archivo comprimido, ver datos/LEEME.txt)
 import { readFileSync } from 'fs'
+import { gunzipSync } from 'zlib'
 import { initQuizPlugin } from './quiz-core.js'
 
-const ruta = new URL('../datos/series.json', import.meta.url)
-const datos = JSON.parse(readFileSync(ruta, 'utf8'))
+const ruta = new URL('../datos/series.json.gz', import.meta.url)
+const datos = JSON.parse(gunzipSync(readFileSync(ruta)).toString())
 const quiz = initQuizPlugin({ categoria: 'series', titulo: 'SERIES', datos })
 
 export default {

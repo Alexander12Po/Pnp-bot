@@ -1,9 +1,10 @@
-// Preguntas de CULTURA general
+// Preguntas de CULTURA general (archivo comprimido, ver datos/LEEME.txt)
 import { readFileSync } from 'fs'
+import { gunzipSync } from 'zlib'
 import { initQuizPlugin } from './quiz-core.js'
 
-const ruta = new URL('../datos/cultura.json', import.meta.url)
-const datos = JSON.parse(readFileSync(ruta, 'utf8'))
+const ruta = new URL('../datos/cultura.json.gz', import.meta.url)
+const datos = JSON.parse(gunzipSync(readFileSync(ruta)).toString())
 const quiz = initQuizPlugin({ categoria: 'cultura', titulo: 'CULTURA', datos })
 
 export default {

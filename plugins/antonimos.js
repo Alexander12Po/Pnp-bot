@@ -1,9 +1,10 @@
-// Preguntas de ANTÓNIMOS
-import { readFileSync } from 'fs'
+// Preguntas de ANTÓNIMOS (archivo comprimido, ver datos/LEEME.txt)
+import { readFileSync, writeFileSync } from 'fs'
+import { gunzipSync } from 'zlib'
 import { initQuizPlugin } from './quiz-core.js'
 
-const ruta = new URL('../datos/antonimos.json', import.meta.url)
-const datos = JSON.parse(readFileSync(ruta, 'utf8'))
+const ruta = new URL('../datos/antonimos.json.gz', import.meta.url)
+const datos = JSON.parse(gunzipSync(readFileSync(ruta)).toString())
 const quiz = initQuizPlugin({ categoria: 'antonimos', titulo: 'ANTÓNIMOS', datos })
 
 export default {
