@@ -7,7 +7,6 @@ import { botConfig } from './config.js'
 import { leerBoton } from './botones.js'
 import { registrarPunto, obtenerPuntos, obtenerRanking } from './puntos.js'
 import { categoriaDeLetra } from './plugins/quiz-core.js'
-import { limpiarSesionesQuiz } from './plugins/estado-quiz.js'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
@@ -44,9 +43,6 @@ async function loadPlugins() {
 
 await loadPlugins()
 
-// Sesiones de estudio dañadas fuera; la sesión de WhatsApp no se toca
-await limpiarSesionesQuiz()
-
 // Anti-duplicados: el mismo mensaje/pulsación no se procesa dos veces
 const vistos = new Map()
 function yaProcesado(sock, msg) {
@@ -72,10 +68,13 @@ export async function handler(sock, m) {
 
   // Botones: una pulsación (botón rápido o fila de lista) llega como interactiveResponseMessage,
   // no como texto. Se convierte en el comando que representa.
-  const idBoton = leerBoton(msg.message)
+  const idBoton = leerBoton(c)
   if (idBoton) body = idBoton
 
   if (!body) return
+
+  const senderRaw = msg.key.participantAlt || msg.key.participant || msg.key.remoteJidAlt || msg.key.remoteJid
+  const sender = normalizarJid(senderRaw)
 
   // Los nombres de categoría funcionan sin punto y sin tildes: "cultura", "Sinónimos", etc.
   const sinPrefijo = quitarTildes(body.trim().toLowerCase())
@@ -88,7 +87,28 @@ export async function handler(sock, m) {
   const letraSuelta = !idBoton && /^[abcd]$/.test(sinPrefijo)
   const categoriaLetra = letraSuelta ? categoriaDeLetra(from) : null
   if (letraSuelta && categoriaLetra) body = `${botConfig.prefix}${categoriaLetra} resp ${sinPrefijo}`
-  if (letraSuelta && !categoriaLetra) return
+  if (letraSuelta && !categoriaLetra) {
+    // Tras un reinicio, la categoría anterior ya no está en memoria. Se busca
+    // la ronda guardada para que una respuesta sencilla siga funcionando.
+    for (const categoria of ['cultura', 'sinonimos', 'antonimos', 'series']) {
+      const plugin = plugins.get(categoria)
+      if (!plugin) continue
+      try {
+        const atendido = await plugin.exec({
+          sock,
+          msg,
+          from,
+          args: ['resp', sinPrefijo],
+          sender,
+          body: `.${categoria} resp ${sinPrefijo}`
+        })
+        if (atendido === true) return
+      } catch (err) {
+        console.error(`Error recuperando respuesta de "${categoria}":`, err)
+      }
+    }
+    return
+  }
 
   let prefijoUsado = null
   for (const p of [botConfig.prefix, '/']) {
@@ -100,9 +120,6 @@ export async function handler(sock, m) {
   const cmdName = quitarTildes((args.shift() || '').toLowerCase())
   const plugin = plugins.get(cmdName)
   if (!plugin) return
-
-  const senderRaw = msg.key.participantAlt || msg.key.participant || msg.key.remoteJidAlt || msg.key.remoteJid
-  const sender = normalizarJid(senderRaw)
 
   try {
     await plugin.exec({ sock, msg, from, args, sender, body })

@@ -12,8 +12,7 @@ export default {
       const n = parseInt(args[1], 10)
       // Letra escrita suelta (".antonimos resp A") o botón (".antonimos resp <n> <letra>")
       const letra = String((Number.isInteger(n) ? args[2] : args[1]) || '').trim().toUpperCase()
-      await quiz.procesar({ sock, msg, from, n: Number.isInteger(n) ? n : null, letra })
-      return
+      return quiz.procesar({ sock, msg, from, n: Number.isInteger(n) ? n : null, letra })
     }
     await quiz.hacerPregunta({ sock, from, quoted: msg })
   }

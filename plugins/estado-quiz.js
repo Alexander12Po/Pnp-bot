@@ -80,7 +80,7 @@ export async function reclamarPregunta(clave, idxPregunta, respuesta) {
     return r.modifiedCount > 0
   } catch (e) {
     console.error(`[quiz-estado] reclamar "${clave}":`, e.message)
-    return true // ante un fallo de Mongo, mejor avanzar que trabar el chat
+    return true // ante un fallo de Mongo, mejor avanzar que trabar
   }
 }
 
@@ -92,19 +92,5 @@ export async function borrarQuiz(clave) {
     await col.deleteOne({ _id: clave })
   } catch (e) {
     console.error(`[quiz-estado] borrar "${clave}":`, e.message)
-  }
-}
-
-// Quita las sesiones dañadas de las rondas de estudio (no toca la sesión de WhatsApp)
-export async function limpiarSesionesQuiz() {
-  try {
-    const col = await coleccion()
-    if (!col) return 0
-    const r = await col.deleteMany({})
-    console.log(`[quiz-estado] Sesiones de estudio reiniciadas: ${r.deletedCount}`)
-    return r.deletedCount
-  } catch (e) {
-    console.error('[quiz-estado] limpiar:', e.message)
-    return 0
   }
 }
