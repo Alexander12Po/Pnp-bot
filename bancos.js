@@ -5,16 +5,18 @@ const ARCHIVOS = {
   antonimos: 'https://raw.githubusercontent.com/Alexander12Po/SOSI-CODEX-wed/main/antonimos.json',
   sinonimos: 'https://raw.githubusercontent.com/Alexander12Po/SOSI-CODEX-wed/main/sinonimos.json',
   series: 'https://raw.githubusercontent.com/Alexander12Po/SOSI-CODEX-wed/main/Series.json',
-  cultura: 'https://raw.githubusercontent.com/Alexander12Po/SOSI-CODEX-wed/main/cultura.json'
+  cultura: 'https://raw.githubusercontent.com/Alexander12Po/SOSI-CODEX-wed/main/cultura.json',
+  personalidad: 'https://raw.githubusercontent.com/Alexander12Po/SOSI-CODEX-wed/main/Personalidad.json'
 }
 const DIR = path.join(process.cwd(), 'datos')
 
 export async function cargarBanco(categoria) {
-  const archivo = path.join(DIR, `${categoria}.json`)
+  const nombre = String(categoria || '').toLowerCase()
+  const archivo = path.join(DIR, `${nombre}.json`)
   if (existsSync(archivo)) {
     try { return JSON.parse(readFileSync(archivo, 'utf8')) } catch { unlinkSync(archivo) }
   }
-  const url = ARCHIVOS[categoria]
+  const url = ARCHIVOS[nombre]
   if (!url) return []
   try {
     const response = await fetch(url)

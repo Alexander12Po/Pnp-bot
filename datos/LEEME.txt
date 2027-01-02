@@ -1,5 +1,3 @@
-Los bancos de preguntas NO se guardan en este repositorio.
-El bot los descarga automáticamente al primer uso desde el repo SOSI-CODEX-wed
-y los cachea en ./datos (antonimos.json, sinonimos.json, Series.json, cultura.json).
-
-Ver bancos.js para las URLs y la lógica de caché.
+Los bancos de preguntas están versionados en esta carpeta para que los comandos
+funcionen sin descargar archivos en el primer uso. bancos.js conserva una copia
+remota de respaldo si falta algún banco.

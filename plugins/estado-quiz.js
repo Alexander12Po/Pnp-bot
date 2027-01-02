@@ -95,7 +95,11 @@ export async function reclamarPregunta(clave, idxPregunta, respuesta) {
 // Reclamo atómico por persona: garantiza que la misma persona no cuente dos veces
 // en la misma pregunta, aunque el bot se reinicie o lleguen toques casi juntos.
 export async function reclamarRespuesta(clave, pregunta, quien) {
-  const id = `resp:${clave}:${pregunta}:${quien}`
+  const id = `resp:${clave}:legacy:${pregunta}:${quien}`
+  return reclamarRespuestaDeRonda(clave, 'legacy', pregunta, quien, id)
+}
+
+async function reclamarRespuestaDeRonda(clave, rondaId, pregunta, quien, id) {
   try {
     const col = await conLimite(coleccion())
     if (!col) return respuestasVistas.has(id) ? false : (respuestasVistas.add(id), true)
@@ -113,6 +117,72 @@ export async function reclamarRespuesta(clave, pregunta, quien) {
     console.error(`[quiz-estado] reclamarRespuesta "${clave}":`, e.message)
     return respuestasVistas.has(id) ? false : (respuestasVistas.add(id), true)
   }
+}
+
+export async function reclamarRespuestaRonda(clave, rondaId, pregunta, quien) {
+  const id = `resp:${clave}:${rondaId}:${pregunta}:${quien}`
+  return reclamarRespuestaDeRonda(clave, rondaId, pregunta, quien, id)
+}
+
+function idPregunta(clave, rondaId, n) {
+  return `pregunta:${clave}:${rondaId}:${n}`
+}
+
+export async function guardarPreguntaPendiente({ clave, chat, rondaId, pregunta, mensajeId, comando, owner }) {
+  const dato = {
+    clave,
+    chat,
+    rondaId,
+    pregunta,
+    comando,
+    owner: owner || [],
+    creada: new Date()
+  }
+  try {
+    const col = await conLimite(coleccion())
+    if (!col) {
+      memoria.set(idPregunta(clave, rondaId, pregunta.n), JSON.stringify(dato))
+      if (mensajeId) memoria.set(`cita:${chat}:${mensajeId}`, JSON.stringify(dato))
+      return
+    }
+    await conLimite(col.updateOne(
+      { _id: idPregunta(clave, rondaId, pregunta.n) },
+      { $setOnInsert: dato },
+      { upsert: true }
+    ))
+    if (mensajeId) {
+      await conLimite(col.updateOne(
+        { _id: `cita:${chat}:${mensajeId}` },
+        { $setOnInsert: dato },
+        { upsert: true }
+      ))
+    }
+  } catch (error) {
+    console.error(`[quiz-estado] guardar pregunta pendiente "${clave}":`, error.message)
+    memoria.set(idPregunta(clave, rondaId, pregunta.n), JSON.stringify(dato))
+    if (mensajeId) memoria.set(`cita:${chat}:${mensajeId}`, JSON.stringify(dato))
+  }
+}
+
+async function cargarRegistro(id) {
+  try {
+    const col = await conLimite(coleccion())
+    if (!col) return JSON.parse(memoria.get(id) || 'null')
+    const doc = await conLimite(col.findOne({ _id: id }))
+    return doc?.clave ? doc : JSON.parse(memoria.get(id) || 'null')
+  } catch (error) {
+    console.error(`[quiz-estado] cargar registro "${id}":`, error.message)
+    return JSON.parse(memoria.get(id) || 'null')
+  }
+}
+
+export async function cargarPreguntaPendiente(clave, rondaId, n) {
+  return cargarRegistro(idPregunta(clave, rondaId, n))
+}
+
+export async function buscarPreguntaCitada(chat, mensajeId) {
+  if (!chat || !mensajeId) return null
+  return cargarRegistro(`cita:${chat}:${mensajeId}`)
 }
 
 // Borra la sesión guardada de un chat+comando

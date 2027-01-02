@@ -40,6 +40,11 @@ Bot de WhatsApp desarrollado en **Node.js** con **Baileys**, con temática polic
 | `cultura.js` | Módulo de cultura |
 | `puntos.js` | Sistema de puntos |
 | `mongoAuth.js` | Sesión almacenada en MongoDB |
+| `plugins/` | Prácticas, personalidad y reto psicométrico |
+
+Los bancos de práctica están en `datos/`. El comando `.reto` usa la base
+`SOSI-CODEX` y sus colecciones `practica_paginas`, `practica_preguntas` y
+`practica_usuarios`, compatibles con el bot anterior.
 
 ## 🚀 Despliegue en Render
 

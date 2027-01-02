@@ -38,6 +38,7 @@ export async function enviarBotones(sock, jid, { texto, pie = '', botones }, quo
     }) } }
   }, { quoted: citaSegura(quoted, normalizeMessageContent), userJid: sock.user?.id })
   await sock.relayMessage(jid, msg.message, { messageId: msg.key.id, additionalNodes: nodosNativeFlow(jid) })
+  return msg.key
 }
 
 export async function enviarImagenConBotones(sock, jid, { titulo, cuerpo, pie = '', botones, imagenBuffer }, quoted) {
@@ -53,6 +54,7 @@ export async function enviarImagenConBotones(sock, jid, { titulo, cuerpo, pie = 
     }) } }
   }, { quoted: citaSegura(quoted, normalizeMessageContent), userJid: sock.user?.id })
   await sock.relayMessage(jid, msg.message, { messageId: msg.key.id, additionalNodes: nodosNativeFlow(jid) })
+  return msg.key
 }
 
 export function leerBoton(message, normalizeMessageContent) {
