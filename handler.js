@@ -46,6 +46,7 @@ export async function handler(sock, message) {
   if (!plugin) return
 
   const from = message.key.remoteJid
+  // participantAlt primero: en grupos recientes WhatsApp puede traer el autor ahí
   const sender = normalizarJid(message.key.participantAlt || message.key.participant || message.key.remoteJid)
   try {
     await plugin.exec({ sock, msg: message, from, sender, args })
