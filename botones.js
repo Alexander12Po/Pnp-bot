@@ -46,6 +46,7 @@ async function baseBaileys() {
   const B = await import('@whiskeysockets/baileys')
   return {
     generateWAMessageFromContent: B.generateWAMessageFromContent,
+    prepareWAMessageMedia: B.prepareWAMessageMedia,
     proto: B.proto,
     normalizeMessageContent: B.normalizeMessageContent
   }
@@ -68,6 +69,42 @@ export async function enviarBotones(sock, jid, { texto, pie = '', botones }, quo
       }
     }
   }, { quoted: citaSegura(quoted, normalizeMessageContent), userJid: sock.user?.id })
+
+  await sock.relayMessage(jid, msg.message, {
+    messageId: msg.key.id,
+    additionalNodes: nodosNativeFlow(jid)
+  })
+}
+
+// --- Mensaje interactivo con foto arriba y botones debajo ---
+export async function enviarImagenConBotones(sock, jid, { titulo, cuerpo, pie = '', botones, imagenBuffer }) {
+  const { generateWAMessageFromContent, prepareWAMessageMedia, proto } = await baseBaileys()
+  const IM = proto.Message.InteractiveMessage
+
+  let media
+  try {
+    media = await prepareWAMessageMedia(
+      { image: imagenBuffer },
+      { upload: sock.waUploadToServer }
+    )
+  } catch (error) {
+    console.error('[botones] No se pudo preparar la imagen:', error.message)
+    return enviarBotones(sock, jid, { texto: `${titulo}\n\n${cuerpo}`, pie, botones })
+  }
+
+  const msg = generateWAMessageFromContent(jid, {
+    viewOnceMessage: {
+      message: {
+        messageContextInfo: { deviceListMetadata: {}, deviceListMetadataVersion: 2 },
+        interactiveMessage: IM.create({
+          header: IM.Header.create({ hasMediaAttachment: true, ...media }),
+          body: IM.Body.create({ text: `${titulo}\n\n${cuerpo}` }),
+          footer: IM.Footer.create({ text: pie }),
+          nativeFlowMessage: IM.NativeFlowMessage.create({ buttons: botones })
+        })
+      }
+    }
+  }, { userJid: sock.user?.id })
 
   await sock.relayMessage(jid, msg.message, {
     messageId: msg.key.id,

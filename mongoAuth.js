@@ -2,17 +2,23 @@ import { MongoClient } from 'mongodb'
 import { initAuthCreds, BufferJSON, proto } from '@whiskeysockets/baileys'
 
 let coleccion
+let clienteMongo
 
 async function conectarMongo() {
   if (coleccion) return coleccion
   const uri = process.env.MONGODB_URI
   if (!uri) throw new Error('Falta MONGODB_URI en Render')
 
-  const cliente = new MongoClient(uri)
-  await cliente.connect()
-  coleccion = cliente.db('botpnp').collection('sesion')
+  clienteMongo = new MongoClient(uri)
+  await clienteMongo.connect()
+  coleccion = clienteMongo.db('botpnp').collection('sesion')
   console.log('MongoDB conectado para las sesiones')
   return coleccion
+}
+
+export async function obtenerBaseDatos(nombre) {
+  await conectarMongo()
+  return clienteMongo.db(nombre)
 }
 
 export async function useMongoAuthState() {
