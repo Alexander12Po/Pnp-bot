@@ -4,6 +4,10 @@
 import { MongoClient } from 'mongodb'
 
 let coleccionCache = null
+// Respaldo en memoria para cuando MongoDB no está disponible (p. ej. sin MONGODB_URI):
+// el bot sigue funcionando hasta que se reinicie el proceso.
+const memoria = new Map()
+const respuestasVistas = new Set()
 
 // Límite de espera por operación: si Mongo tarda más de 2 s, seguimos sin él (modo memoria)
 const LIMITE_MS = 2_000
@@ -41,7 +45,10 @@ async function coleccion() {
 export async function guardarQuiz(clave, estado) {
   try {
     const col = await conLimite(coleccion())
-    if (!col) return
+    if (!col) {
+      memoria.set(clave, JSON.stringify(estado))
+      return
+    }
     await conLimite(col.updateOne(
       { _id: clave },
       { $set: { estado: JSON.stringify(estado) } },
@@ -49,6 +56,7 @@ export async function guardarQuiz(clave, estado) {
     ))
   } catch (e) {
     console.error(`[quiz-estado] guardar "${clave}":`, e.message)
+    memoria.set(clave, JSON.stringify(estado))
   }
 }
 
@@ -56,9 +64,9 @@ export async function guardarQuiz(clave, estado) {
 export async function cargarQuiz(clave) {
   try {
     const col = await conLimite(coleccion())
-    if (!col) return null
+    if (!col) return JSON.parse(memoria.get(clave) || 'null')
     const doc = await conLimite(col.findOne({ _id: clave }))
-    if (!doc?.estado) return null
+    if (!doc?.estado) return JSON.parse(memoria.get(clave) || 'null')
     return JSON.parse(doc.estado)
   } catch (e) {
     console.error(`[quiz-estado] cargar "${clave}":`, e.message)
@@ -87,24 +95,29 @@ export async function reclamarPregunta(clave, idxPregunta, respuesta) {
 // Reclamo atómico por persona: garantiza que la misma persona no cuente dos veces
 // en la misma pregunta, aunque el bot se reinicie o lleguen toques casi juntos.
 export async function reclamarRespuesta(clave, pregunta, quien) {
+  const id = `resp:${clave}:${pregunta}:${quien}`
   try {
     const col = await conLimite(coleccion())
-    if (!col) return true // sin Mongo: se permite avanzar (modo memoria)
+    if (!col) return respuestasVistas.has(id) ? false : (respuestasVistas.add(id), true)
     const r = await conLimite(col.updateOne(
-      { _id: `resp:${clave}:${pregunta}:${quien}` },
+      { _id: id },
       { $setOnInsert: { clave, pregunta, quien, fecha: new Date() } },
       { upsert: true }
     ))
-    if (r === null) return true
+    if (r === null) {
+      respuestasVistas.add(id)
+      return true
+    }
     return r.upsertedCount === 1
   } catch (e) {
     console.error(`[quiz-estado] reclamarRespuesta "${clave}":`, e.message)
-    return true
+    return respuestasVistas.has(id) ? false : (respuestasVistas.add(id), true)
   }
 }
 
 // Borra la sesión guardada de un chat+comando
 export async function borrarQuiz(clave) {
+  memoria.delete(clave)
   try {
     const col = await coleccion()
     if (!col) return
