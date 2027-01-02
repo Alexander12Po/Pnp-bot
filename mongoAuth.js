@@ -1,43 +1,88 @@
 import { MongoClient } from 'mongodb'
-import { initAuthCreds, BufferJSON, proto } from '@whiskeysockets/baileys'
+import { BufferJSON, initAuthCreds, proto } from '@whiskeysockets/baileys'
 
-let coleccion
-let clienteMongo
+let coleccionPromise
+let avisoMemoria = false
+const memoria = new Map()
 
 async function conectarMongo() {
-  if (coleccion) return coleccion
-  const uri = process.env.MONGODB_URI
-  if (!uri) throw new Error('Falta MONGODB_URI en Render')
+  if (coleccionPromise) return coleccionPromise
 
-  clienteMongo = new MongoClient(uri)
-  await clienteMongo.connect()
-  coleccion = clienteMongo.db('botpnp').collection('sesion')
-  console.log('MongoDB conectado para las sesiones')
-  return coleccion
+  coleccionPromise = (async () => {
+    const uri = process.env.MONGODB_URI
+    if (!uri) {
+      if (!avisoMemoria) {
+        console.warn('MONGODB_URI no está configurada: la sesión solo vivirá mientras el proceso esté activo.')
+        avisoMemoria = true
+      }
+      return null
+    }
+
+    const cliente = new MongoClient(uri, {
+      serverSelectionTimeoutMS: 10000,
+      maxPoolSize: 10,
+      retryWrites: true
+    })
+
+    try {
+      await cliente.connect()
+      const base = cliente.db(process.env.MONGODB_DB || 'botpnp')
+      await base.command({ ping: 1 })
+      console.log('MongoDB conectado para las sesiones')
+      return base.collection(process.env.MONGODB_COLLECTION || 'sesion')
+    } catch (error) {
+      await cliente.close().catch(() => {})
+      throw new Error(`No se pudo conectar a MongoDB: ${error.message}`)
+    }
+  })().catch(error => {
+    coleccionPromise = undefined
+    throw error
+  })
+
+  return coleccionPromise
 }
 
-export async function obtenerBaseDatos(nombre) {
-  await conectarMongo()
-  return clienteMongo.db(nombre)
+function decodificar(data) {
+  if (!data) return null
+  return JSON.parse(data, BufferJSON.reviver)
+}
+
+async function leer(col, id) {
+  if (!col) return decodificar(memoria.get(id)?.data)
+  const doc = await col.findOne({ _id: id }, { projection: { data: 1 } })
+  return decodificar(doc?.data)
+}
+
+async function guardar(col, id, valor) {
+  if (valor === null || valor === undefined) {
+    if (col) await col.deleteOne({ _id: id })
+    else memoria.delete(id)
+    return
+  }
+
+  const data = JSON.stringify(valor, BufferJSON.replacer)
+  if (col) {
+    await col.updateOne(
+      { _id: id },
+      { $set: { data, updatedAt: new Date() } },
+      { upsert: true, writeConcern: { w: 'majority' } }
+    )
+  } else {
+    memoria.set(id, { data })
+  }
 }
 
 export async function useMongoAuthState() {
   const col = await conectarMongo()
+  const creds = (await leer(col, 'creds')) || initAuthCreds()
+  let guardadoCreds = Promise.resolve()
 
-  const leer = async (id) => {
-    const doc = await col.findOne({ _id: id })
-    return doc ? JSON.parse(doc.data, BufferJSON.reviver) : null
+  const saveCreds = () => {
+    guardadoCreds = guardadoCreds
+      .then(() => guardar(col, 'creds', creds))
+      .catch(error => console.error('No se pudieron guardar las credenciales:', error.message))
+    return guardadoCreds
   }
-
-  const guardar = async (id, valor) => {
-    await col.updateOne(
-      { _id: id },
-      { $set: { data: JSON.stringify(valor, BufferJSON.replacer) } },
-      { upsert: true }
-    )
-  }
-
-  const creds = (await leer('creds')) || initAuthCreds()
 
   return {
     state: {
@@ -45,29 +90,24 @@ export async function useMongoAuthState() {
       keys: {
         get: async (tipo, ids) => {
           const datos = {}
-          await Promise.all(ids.map(async (id) => {
-            let valor = await leer(`${tipo}-${id}`)
-            if (tipo === 'app-state-sync-key' && valor) {
-              valor = proto.Message.AppStateSyncKeyData.fromObject(valor)
-            }
+          await Promise.all(ids.map(async id => {
+            let valor = await leer(col, `${tipo}-${id}`)
+            if (tipo === 'app-state-sync-key' && valor) valor = proto.Message.AppStateSyncKeyData.fromObject(valor)
             datos[id] = valor
           }))
           return datos
         },
-        set: async (datos) => {
-          const tareas = []
-          for (const tipo in datos) {
-            for (const id in datos[tipo]) {
-              const valor = datos[tipo][id]
-              const clave = `${tipo}-${id}`
-              tareas.push(valor ? guardar(clave, valor) : col.deleteOne({ _id: clave }))
-            }
-          }
-          await Promise.all(tareas)
+        set: async datos => {
+          await Promise.all(Object.entries(datos).flatMap(([tipo, valores]) =>
+            Object.entries(valores).map(([id, valor]) => guardar(col, `${tipo}-${id}`, valor))
+          ))
         }
       }
     },
-    saveCreds: () => guardar('creds', creds),
-    borrarSesion: () => col.deleteMany({})
+    saveCreds,
+    borrarSesion: async () => {
+      if (col) await col.deleteMany({})
+      else memoria.clear()
+    }
   }
 }

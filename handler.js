@@ -1,132 +1,56 @@
-// Handler del bot: recibe mensajes y pulsaciones de botones, los convierte en comandos
-// y ejecuta el plugin correspondiente (mismo flujo que SOSI-CODEX-wed).
-import fs from 'fs'
-import path from 'path'
-import { fileURLToPath } from 'url'
-import { botConfig } from './config.js'
 import { leerBoton } from './botones.js'
-import { registrarPunto, obtenerPuntos, obtenerRanking } from './puntos.js'
-import { categoriaDeLetra } from './plugins/quiz-core.js'
+import { botConfig } from './config.js'
 
-const __filename = fileURLToPath(import.meta.url)
-const __dirname = path.dirname(__filename)
-const pluginsPath = path.join(__dirname, 'plugins')
+const plugins = new Map()
+const pluginFiles = ['menu.js', 'antonimos.js', 'sinonimos.js', 'series.js', 'cultura.js']
+
+for (const file of pluginFiles) {
+  try {
+    const module = await import(`./plugins/${file}`)
+    const plugin = module.default
+    const comandos = Array.isArray(plugin.command) ? plugin.command : [plugin.command]
+    for (const command of comandos) plugins.set(String(command).toLowerCase(), plugin)
+  } catch (error) {
+    console.error(`No se pudo cargar ${file}:`, error.message)
+  }
+}
 
 function normalizarJid(jid) {
-  const numero = jid.split('@')[0].split(':')[0]
-  return numero + '@s.whatsapp.net'
+  const numero = String(jid || '').split('@')[0].split(':')[0]
+  return `${numero}@s.whatsapp.net`
 }
 
-// Quita tildes para comparar comandos: "Sinónimos" == "sinonimos"
-const quitarTildes = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
-
-export const plugins = new Map()
-
-async function loadPlugins() {
-  const files = fs.readdirSync(pluginsPath).filter(f => f.endsWith('.js'))
-  for (const file of files) {
-    try {
-      const module = await import(`./plugins/${file}`)
-      const plugin = module.default
-      if (!plugin || typeof plugin.exec !== 'function') continue
-      let comandos = plugin.command
-      if (typeof comandos === 'string') comandos = [comandos]
-      if (!Array.isArray(comandos)) continue
-      for (const cmd of comandos) {
-        plugins.set(String(cmd).toLowerCase(), plugin)
-      }
-    } catch (err) {
-      console.log(`Error cargando "${file}":`, err.message)
-    }
-  }
+function textoMensaje(message) {
+  const content = message?.message?.ephemeralMessage?.message || message?.message || {}
+  const text = content.conversation || content.extendedTextMessage?.text || content.imageMessage?.caption || content.videoMessage?.caption || ''
+  return { content, text }
 }
 
-await loadPlugins()
+const vistos = new Set()
+export async function handler(sock, message) {
+  if (!message?.message || message.key?.remoteJid === 'status@broadcast') return
+  const id = `${message.key?.remoteJid || ''}:${message.key?.id || ''}`
+  if (vistos.has(id)) return
+  vistos.add(id)
+  if (vistos.size > 2000) vistos.delete(vistos.values().next().value)
 
-// Anti-duplicados: el mismo mensaje/pulsación no se procesa dos veces
-const vistos = new Map()
-function yaProcesado(sock, msg) {
-  const id = msg.key?.id
-  if (!id) return false
-  const k = `${sock.user?.id || ''}|${msg.key.remoteJid}|${id}`
-  const ahora = Date.now()
-  if (vistos.has(k)) return true
-  vistos.set(k, ahora)
-  if (vistos.size > 1000) for (const [kk, t] of vistos) { if (ahora - t > 120000) vistos.delete(kk); else break }
-  return false
-}
-
-export async function handler(sock, m) {
-  const msg = m.messages ? m.messages[0] : m
-  if (!msg?.message) return
-  if (yaProcesado(sock, msg)) return
-  const from = msg.key.remoteJid
-  if (from === 'status@broadcast') return
-  // Texto también en mensajes temporales y en grupos
-  const c = msg.message.ephemeralMessage?.message || msg.message
-  let body = c.conversation || c.extendedTextMessage?.text || c.imageMessage?.caption || c.videoMessage?.caption || ''
-
-  // Botones: una pulsación (botón rápido o fila de lista) llega como interactiveResponseMessage,
-  // no como texto. Se convierte en el comando que representa.
-  const idBoton = leerBoton(c)
-  if (idBoton) body = idBoton
-
-  if (!body) return
-
-  const senderRaw = msg.key.participantAlt || msg.key.participant || msg.key.remoteJidAlt || msg.key.remoteJid
-  const sender = normalizarJid(senderRaw)
-
-  // Los nombres de categoría funcionan sin punto y sin tildes: "cultura", "Sinónimos", etc.
-  const sinPrefijo = quitarTildes(body.trim().toLowerCase())
-  if (/^(menu|puntos|ranking|antonimos|sinonimos|series|cultura|personalidad)(\s+.*)?$/.test(sinPrefijo) && !sinPrefijo.startsWith(botConfig.prefix)) {
-    body = botConfig.prefix + sinPrefijo
-  }
-
-  // Una letra sola (A-D) responde la pregunta vigente del ÚLTIMO comando que
-  // envió una pregunta a este chat (cultura, sinonimos, antonimos o series)
-  const letraSuelta = !idBoton && /^[abcd]$/.test(sinPrefijo)
-  const categoriaLetra = letraSuelta ? categoriaDeLetra(from) : null
-  if (letraSuelta && categoriaLetra) body = `${botConfig.prefix}${categoriaLetra} resp ${sinPrefijo}`
-  if (letraSuelta && !categoriaLetra) {
-    // Tras un reinicio, la categoría anterior ya no está en memoria. Se busca
-    // la ronda guardada para que una respuesta sencilla siga funcionando.
-    for (const categoria of ['cultura', 'sinonimos', 'antonimos', 'series']) {
-      const plugin = plugins.get(categoria)
-      if (!plugin) continue
-      try {
-        const atendido = await plugin.exec({
-          sock,
-          msg,
-          from,
-          args: ['resp', sinPrefijo],
-          sender,
-          body: `.${categoria} resp ${sinPrefijo}`
-        })
-        if (atendido === true) return
-      } catch (err) {
-        console.error(`Error recuperando respuesta de "${categoria}":`, err)
-      }
-    }
-    return
-  }
-
-  let prefijoUsado = null
-  for (const p of [botConfig.prefix, '/']) {
-    if (body.startsWith(p)) { prefijoUsado = p; break }
-  }
-  if (!prefijoUsado) return
-
-  const args = body.slice(prefijoUsado.length).trim().split(/ +/).filter(Boolean)
-  const cmdName = quitarTildes((args.shift() || '').toLowerCase())
-  const plugin = plugins.get(cmdName)
+  const { content, text: originalText } = textoMensaje(message)
+  const button = leerBoton(content)
+  const text = button || originalText
+  if (!text) return
+  const normalized = text.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  const body = normalized.startsWith(botConfig.prefix) ? normalized : `${botConfig.prefix}${normalized}`
+  const args = body.slice(botConfig.prefix.length).trim().split(/ +/).filter(Boolean)
+  const command = args.shift()
+  const plugin = plugins.get(command)
   if (!plugin) return
 
+  const from = message.key.remoteJid
+  const sender = normalizarJid(message.key.participant || message.key.remoteJid)
   try {
-    await plugin.exec({ sock, msg, from, args, sender, body })
-  } catch (err) {
-    console.error(`Error ejecutando "${cmdName}":`, err)
-    await sock.sendMessage(from, { text: 'Ocurrió un error al ejecutar el comando.' }, { quoted: msg })
+    await plugin.exec({ sock, msg: message, from, sender, args })
+  } catch (error) {
+    console.error(`Error en .${command}:`, error.message)
+    await sock.sendMessage(from, { text: 'No pude completar ese comando. Intenta de nuevo.' }, { quoted: message })
   }
 }
-
-export { obtenerPuntos, obtenerRanking }
