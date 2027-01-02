@@ -4,7 +4,7 @@
 // en el botón (o en el mensaje citado), no por "ser la última enviada", y las
 // preguntas nunca vencen: puedes contestar incluso días después.
 import { rapido, enviarBotones } from '../botones.js'
-import { cargarQuiz, guardarQuiz, reclamarPregunta, reclamarRespuesta, borrarQuiz } from './estado-quiz.js'
+import { cargarQuiz, guardarQuiz, reclamarRespuesta, borrarQuiz } from './estado-quiz.js'
 
 const LETRAS = ['A', 'B', 'C', 'D']
 
@@ -45,7 +45,7 @@ export function initQuizPlugin({ categoria, titulo, pie, datos, tamanoRonda }) {
     const clave = claveDe(categoria, from)
     let sesion = await cargarQuiz(clave)
     if (!sesion || sesion.indice >= sesion.ronda.length) {
-      sesion = { ronda: elegir(), indice: 0, aciertos: 0, respondieron: [] }
+      sesion = { ronda: elegir(), indice: 0, aciertos: 0 }
       await guardarQuiz(clave, sesion)
     }
     await preguntaActual(sock, from, quoted, sesion)
