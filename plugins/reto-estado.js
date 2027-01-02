@@ -29,8 +29,8 @@ export function nombreArchivo(valor) {
 
 function nombreDesdePagina(pagina) {
   const impresa = numero(pagina)
-  if (!Number.isInteger(impresa) || impresa <= 6) return ''
-  return `p-${String(impresa - 6).padStart(3, '0')}.jpg`
+  if (!Number.isInteger(impresa) || impresa <= 0) return ''
+  return `p-${String(impresa).padStart(3, '0')}.jpg`
 }
 
 function normalizarPregunta(raw) {
@@ -78,6 +78,14 @@ export async function cargarImagen(nombre) {
   for await (const parte of bucketCache.openDownloadStreamByName(nombre)) partes.push(parte)
   if (!partes.length) throw new Error(`No encontré la hoja ${nombre} en GridFS.`)
   return Buffer.concat(partes)
+}
+
+export async function listarImagenes() {
+  const db = await dbEstudio()
+  const files = await db.collection('paginas.files')
+    .find({}, { projection: { filename: 1 } })
+    .toArray()
+  return files.map(file => nombreArchivo(file.filename)).filter(Boolean)
 }
 
 export async function cargarSesion(chat) {
