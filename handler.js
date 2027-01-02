@@ -2,7 +2,7 @@ import { leerBoton } from './botones.js'
 import { botConfig } from './config.js'
 
 const plugins = new Map()
-const pluginFiles = ['menu.js', 'antonimos.js', 'sinonimos.js', 'series.js', 'cultura.js', 'reto.js']
+const pluginFiles = ['menu.js', 'antonimos.js', 'sinonimos.js', 'series.js', 'cultura.js', 'reto.js', 'personalidad.js']
 
 for (const file of pluginFiles) {
   try {
@@ -46,7 +46,7 @@ export async function handler(sock, message) {
   if (!plugin) return
 
   const from = message.key.remoteJid
-  const sender = normalizarJid(message.key.participant || message.key.remoteJid)
+  const sender = normalizarJid(message.key.participantAlt || message.key.participant || message.key.remoteJid)
   try {
     await plugin.exec({ sock, msg: message, from, sender, args })
   } catch (error) {

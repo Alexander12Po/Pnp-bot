@@ -84,6 +84,25 @@ export async function reclamarPregunta(clave, idxPregunta, respuesta) {
   }
 }
 
+// Reclamo atómico por persona: garantiza que la misma persona no cuente dos veces
+// en la misma pregunta, aunque el bot se reinicie o lleguen toques casi juntos.
+export async function reclamarRespuesta(clave, pregunta, quien) {
+  try {
+    const col = await conLimite(coleccion())
+    if (!col) return true // sin Mongo: se permite avanzar (modo memoria)
+    const r = await conLimite(col.updateOne(
+      { _id: `resp:${clave}:${pregunta}:${quien}` },
+      { $setOnInsert: { clave, pregunta, quien, fecha: new Date() } },
+      { upsert: true }
+    ))
+    if (r === null) return true
+    return r.upsertedCount === 1
+  } catch (e) {
+    console.error(`[quiz-estado] reclamarRespuesta "${clave}":`, e.message)
+    return true
+  }
+}
+
 // Borra la sesión guardada de un chat+comando
 export async function borrarQuiz(clave) {
   try {
