@@ -132,7 +132,10 @@ async function responder(sock, msg, from, sender, args) {
   if (!test || !pregunta || !LETRAS.includes(marcada)) return
 
   const session = await cargarSesion(from)
-  if (!idValido(session, test, pregunta) || session.modo !== 'pregunta') return
+  // La pregunta se identifica por el id del botón (test + pregunta), no por "ser la
+  // actual": funciona con botón y con la letra citando una pregunta anterior, aunque
+  // hayan pasado días. Solo exigimos que sea del test en curso.
+  if (!session || session.test !== test || session.modo === 'salido' || session.modo === 'test_fin') return
   const preguntas = await cargarPreguntas(test)
   const q = preguntas.find(item => item.n === pregunta)
   if (!q) return
@@ -140,13 +143,20 @@ async function responder(sock, msg, from, sender, args) {
   const quien = quienResponde(msg, from, sender)
   const correcta = marcada === q.clave
   const nueva = await guardarRespuesta({ chat: from, ciclo: session.ciclo, test, pregunta, quien, marcada, correcta })
-  if (!nueva) return
+  if (!nueva) return // esta persona ya respondió esta pregunta: no contar dos veces
 
-  const reclamada = await reclamarPregunta(from, session.ciclo, test, pregunta, { marcada, correcta, quien })
-  if (!reclamada) return
+  if (session.pregunta === pregunta && session.modo === 'pregunta') {
+    const reclamada = await reclamarPregunta(from, session.ciclo, test, pregunta, { marcada, correcta, quien })
+    if (!reclamada) return
+    await guardarSesion(from, { marcada, correcta, respondioPor: quien, modo: 'resultado' })
+  }
 
   await sock.sendMessage(from, { react: { text: correcta ? '✅' : '❌', key: msg.key } }).catch(() => {})
-  return enviarResultado(sock, from, await cargarSesion(from), q)
+  if (session.pregunta === pregunta && session.modo === 'resultado') {
+    return enviarResultado(sock, from, await cargarSesion(from), q)
+  }
+  // Respuesta a una pregunta anterior: reenviamos la pregunta pendiente actual
+  return enviarPregunta(sock, from, await cargarSesion(from))
 }
 
 async function cambiarHoja(sock, from, args) {
