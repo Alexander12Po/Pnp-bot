@@ -4,6 +4,7 @@ import { BufferJSON, initAuthCreds, proto } from '@whiskeysockets/baileys'
 let coleccionPromise
 let avisoMemoria = false
 const memoria = new Map()
+const bases = new Map()
 
 async function conectarMongo() {
   if (coleccionPromise) return coleccionPromise
@@ -40,6 +41,25 @@ async function conectarMongo() {
   })
 
   return coleccionPromise
+}
+
+export async function obtenerBaseDatos(nombre = 'botpnp') {
+  const existente = bases.get(nombre)
+  if (existente) return existente
+
+  const uri = process.env.MONGODB_URI
+  if (!uri) throw new Error('MONGODB_URI no está configurada')
+
+  const cliente = new MongoClient(uri, {
+    serverSelectionTimeoutMS: 10000,
+    maxPoolSize: 10,
+    retryWrites: true
+  })
+  await cliente.connect()
+  const base = cliente.db(nombre)
+  await base.command({ ping: 1 })
+  bases.set(nombre, base)
+  return base
 }
 
 function decodificar(data) {

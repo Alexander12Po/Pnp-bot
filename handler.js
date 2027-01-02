@@ -2,7 +2,7 @@ import { leerBoton } from './botones.js'
 import { botConfig } from './config.js'
 
 const plugins = new Map()
-const pluginFiles = ['menu.js', 'antonimos.js', 'sinonimos.js', 'series.js', 'cultura.js']
+const pluginFiles = ['menu.js', 'antonimos.js', 'sinonimos.js', 'series.js', 'cultura.js', 'reto.js']
 
 for (const file of pluginFiles) {
   try {

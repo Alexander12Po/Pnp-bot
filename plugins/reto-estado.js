@@ -73,7 +73,7 @@ export function agruparHojas(preguntas) {
 }
 
 export async function cargarImagen(nombre) {
-  const db = await dbEstudio()
+  await dbEstudio()
   const partes = []
   for await (const parte of bucketCache.openDownloadStreamByName(nombre)) partes.push(parte)
   if (!partes.length) throw new Error(`No encontré la hoja ${nombre} en GridFS.`)

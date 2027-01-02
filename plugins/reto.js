@@ -47,7 +47,7 @@ async function enviarPregunta(sock, from, session) {
   const indice = ((Number(session.hojaIndex) || 0) % hojas.length + hojas.length) % hojas.length
   const hoja = hojas[indice]
   const botones = LETRAS.map(letra => rapido(letra, `.reto r ${session.test} ${session.pregunta} ${letra}`))
-  if (hojas.length > 1) botones.push(rapido('📄 Otra hoja', `.reto h ${session.test} ${session.pregunta} ${indice + 1}`))
+  if (hojas.length > 1) botones.push(rapido('Otra hoja', `.reto h ${session.test} ${session.pregunta} ${indice + 1}`))
 
   let imagen
   try {
@@ -96,12 +96,12 @@ async function iniciarTest(sock, from, session, test, ciclo, completados = []) {
 
 async function enviarResultado(sock, from, session, pregunta) {
   const texto = session.correcta
-    ? `✅ Correcto\n\nMarcaste: *${session.marcada}*\nClave: *${pregunta.clave}*`
-    : `❌ Incorrecto\n\nMarcaste: *${session.marcada}*\nClave: *${pregunta.clave}*`
+    ? `Correcto\n\nMarcaste: *${session.marcada}*\nClave: *${pregunta.clave}*`
+    : `Incorrecto\n\nMarcaste: *${session.marcada}*\nClave: *${pregunta.clave}*`
   const botones = [
-    rapido('➡️ Siguiente', `.reto s ${session.test} ${session.pregunta}`),
-    rapido('📖 Solución', `.reto v ${session.test} ${session.pregunta}`),
-    rapido('⏹️ Salir', `.reto x ${session.test} ${session.pregunta}`)
+    rapido('Siguiente', `.reto s ${session.test} ${session.pregunta}`),
+    rapido('Solución', `.reto v ${session.test} ${session.pregunta}`),
+    rapido('Salir', `.reto x ${session.test} ${session.pregunta}`)
   ]
   return enviarBotones(sock, from, { texto, pie: PIE, botones })
 }
@@ -111,9 +111,9 @@ async function enviarResumenTest(sock, from, session, total) {
   const tests = await testsDisponibles()
   const quedan = tests.some(test => !completados.includes(test))
   const botones = quedan
-    ? [rapido('➡️ Siguiente test', `.reto t ${session.test} ${session.pregunta}`), rapido('⏹️ Salir', `.reto x ${session.test} ${session.pregunta}`)]
-    : [rapido('🔁 Reiniciar todos', `.reto reiniciar ${session.test} ${session.pregunta}`)]
-  const texto = `Test ${session.test} terminado\n\n✅ Aciertos: *${session.aciertos || 0}*\n❌ Fallos: *${session.fallos || 0}*\n📚 Preguntas: *${total}*`
+    ? [rapido('Siguiente test', `.reto t ${session.test} ${session.pregunta}`), rapido('Salir', `.reto x ${session.test} ${session.pregunta}`)]
+    : [rapido('Reiniciar todos', `.reto reiniciar ${session.test} ${session.pregunta}`)]
+  const texto = `Test ${session.test} terminado\n\nAciertos: *${session.aciertos || 0}*\nFallos: *${session.fallos || 0}*\nPreguntas: *${total}*`
   return enviarBotones(sock, from, { texto, pie: PIE, botones })
 }
 
@@ -121,7 +121,7 @@ async function enviarTodosTerminados(sock, from, session) {
   return enviarBotones(sock, from, {
     texto: 'Todos los tests disponibles fueron completados.\n\nPuedes iniciar un nuevo ciclo sin borrar tu historial.',
     pie: PIE,
-    botones: [rapido('🔁 Reiniciar todos', `.reto reiniciar ${session.test || 0} ${session.pregunta || 0}`)]
+    botones: [rapido('Reiniciar todos', `.reto reiniciar ${session.test || 0} ${session.pregunta || 0}`)]
   })
 }
 
@@ -139,22 +139,10 @@ async function responder(sock, msg, from, sender, args) {
 
   const quien = quienResponde(msg, from, sender)
   const correcta = marcada === q.clave
-  const nueva = await guardarRespuesta({
-    chat: from,
-    ciclo: session.ciclo,
-    test,
-    pregunta,
-    quien,
-    marcada,
-    correcta
-  })
+  const nueva = await guardarRespuesta({ chat: from, ciclo: session.ciclo, test, pregunta, quien, marcada, correcta })
   if (!nueva) return
 
-  const reclamada = await reclamarPregunta(from, session.ciclo, test, pregunta, {
-    marcada,
-    correcta,
-    quien
-  })
+  const reclamada = await reclamarPregunta(from, session.ciclo, test, pregunta, { marcada, correcta, quien })
   if (!reclamada) return
 
   await sock.sendMessage(from, { react: { text: correcta ? '✅' : '❌', key: msg.key } }).catch(() => {})
@@ -212,9 +200,9 @@ async function solucion(sock, from, args) {
   if (!q) return
   await guardarSesion(from, { modo: 'solucion' })
   return enviarBotones(sock, from, {
-    texto: `📖 Solución\n\nLa clave correcta de la pregunta ${pregunta} es: *${q.clave}*`,
+    texto: `Solución\n\nLa clave correcta de la pregunta ${pregunta} es: *${q.clave}*`,
     pie: PIE,
-    botones: [rapido('➡️ Siguiente', `.reto s ${test} ${pregunta}`), rapido('⏹️ Salir', `.reto x ${test} ${pregunta}`)]
+    botones: [rapido('Siguiente', `.reto s ${test} ${pregunta}`), rapido('Salir', `.reto x ${test} ${pregunta}`)]
   })
 }
 
@@ -247,7 +235,7 @@ async function reiniciar(sock, from) {
 }
 
 async function comenzar(sock, from, args) {
-  let session = await cargarSesion(from)
+  const session = await cargarSesion(from)
   if (session?.modo === 'pregunta') return enviarPregunta(sock, from, session)
   if (session?.modo === 'resultado') {
     const q = (await cargarPreguntas(session.test)).find(item => item.n === session.pregunta)
@@ -263,9 +251,7 @@ async function comenzar(sock, from, args) {
   if (!tests.length) return sock.sendMessage(from, { text: 'No encontré tests en estudio.preguntas.' })
   const solicitado = entero(args[0])
   const completados = session?.completados || []
-  const test = solicitado && tests.includes(solicitado)
-    ? solicitado
-    : tests.find(item => !completados.includes(item))
+  const test = solicitado && tests.includes(solicitado) ? solicitado : tests.find(item => !completados.includes(item))
   if (!test) return enviarTodosTerminados(sock, from, session || {})
   const ciclo = session?.ciclo || 1
   return iniciarTest(sock, from, session, test, ciclo, completados)

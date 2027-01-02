@@ -2,6 +2,7 @@ async function baseBaileys() {
   const baileys = await import('@whiskeysockets/baileys')
   return {
     generateWAMessageFromContent: baileys.generateWAMessageFromContent,
+    prepareWAMessageMedia: baileys.prepareWAMessageMedia,
     proto: baileys.proto,
     normalizeMessageContent: baileys.normalizeMessageContent
   }
@@ -32,6 +33,21 @@ export async function enviarBotones(sock, jid, { texto, pie = '', botones }, quo
   const msg = generateWAMessageFromContent(jid, {
     viewOnceMessage: { message: { messageContextInfo: { deviceListMetadata: {}, deviceListMetadataVersion: 2 }, interactiveMessage: interactive.create({
       body: interactive.Body.create({ text: texto }),
+      footer: interactive.Footer.create({ text: pie }),
+      nativeFlowMessage: interactive.NativeFlowMessage.create({ buttons: botones })
+    }) } }
+  }, { quoted: citaSegura(quoted, normalizeMessageContent), userJid: sock.user?.id })
+  await sock.relayMessage(jid, msg.message, { messageId: msg.key.id, additionalNodes: nodosNativeFlow(jid) })
+}
+
+export async function enviarImagenConBotones(sock, jid, { titulo, cuerpo, pie = '', botones, imagenBuffer }, quoted) {
+  const { generateWAMessageFromContent, prepareWAMessageMedia, proto, normalizeMessageContent } = await baseBaileys()
+  const imagen = await prepareWAMessageMedia({ image: imagenBuffer }, { upload: sock.waUploadToServer })
+  const interactive = proto.Message.InteractiveMessage
+  const msg = generateWAMessageFromContent(jid, {
+    viewOnceMessage: { message: { messageContextInfo: { deviceListMetadata: {}, deviceListMetadataVersion: 2 }, interactiveMessage: interactive.create({
+      header: interactive.Header.create({ title: titulo, hasMediaAttachment: true, imageMessage: imagen.imageMessage }),
+      body: interactive.Body.create({ text: cuerpo }),
       footer: interactive.Footer.create({ text: pie }),
       nativeFlowMessage: interactive.NativeFlowMessage.create({ buttons: botones })
     }) } }
