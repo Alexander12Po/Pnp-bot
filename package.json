@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "start": "node index.js",
-    "typecheck": "node --check index.js && node --check handler.js && node --check botones.js && node --check bancos.js && node --check mongoAuth.js && node --check plugins/quiz-core.js && node --check plugins/menu.js && node --check plugins/antonimos.js && node --check plugins/sinonimos.js && node --check plugins/series.js && node --check plugins/cultura.js && node --check plugins/reto.js && node --check plugins/reto-estado.js",
+    "typecheck": "node --check index.js && node --check handler.js && node --check botones.js && node --check bancos.js && node --check mongoAuth.js && node --check plugins/quiz-core.js && node --check plugins/estado-quiz.js && node --check plugins/menu.js && node --check plugins/antonimos.js && node --check plugins/sinonimos.js && node --check plugins/series.js && node --check plugins/cultura.js && node --check plugins/reto.js && node --check plugins/reto-estado.js && node --check plugins/personalidad.js",
     "build": "npm run typecheck"
   },
   "engines": {
